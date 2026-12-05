@@ -24,7 +24,7 @@ export function ScriptureView() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/text?book=${playback.displayBook}&chapter=${playback.displayChapter}`)
+    fetch(`/api/text?book=${playback.displayBook}&chapter=${playback.displayChapter}`, { cache: "no-store" })
       .then((response) => {
         if (!response.ok) throw new Error("text");
         return response.json() as Promise<ChapterPayload>;

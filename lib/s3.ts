@@ -1,5 +1,6 @@
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { NodeHttpHandler } from "@smithy/node-http-handler";
 import { TRANSLATIONS, isTranslationId, type TranslationId } from "./bible";
 
 const BUCKET = "assets";
@@ -26,6 +27,9 @@ function s3() {
       endpoint,
       forcePathStyle: true,
       credentials: { accessKeyId, secretAccessKey },
+      // Node's HTTP handler, not fetch. A cached fetch would reuse the first
+      // object for every later chapter.
+      requestHandler: new NodeHttpHandler(),
     });
   }
   return client;

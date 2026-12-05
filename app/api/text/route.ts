@@ -21,12 +21,16 @@ export async function GET(request: Request) {
     }),
   );
   const numbers = new Set(chapterVerseNumbers(book, chapter));
-  for (const [, file] of loaded) {
+  const files = loaded.map(([translation, file]) => {
+    if (!file || file.book !== book || file.chapter !== chapter) return [translation, null] as const;
+    return [translation, file] as const;
+  });
+  for (const [, file] of files) {
     for (const verse of file?.verses ?? []) numbers.add(verse.verse);
   }
   const verses = [...numbers].sort((a, b) => a - b).map((verse) => {
     const texts: Record<string, string> = {};
-    for (const [translation, file] of loaded) {
+    for (const [translation, file] of files) {
       const match = file?.verses.find((item) => item.verse === verse);
       if (match?.text) texts[translation] = match.text;
     }
@@ -34,6 +38,6 @@ export async function GET(request: Request) {
   });
   return Response.json(
     { book, chapter, verses },
-    { headers: { "cache-control": "public, max-age=86400" } },
+    { headers: { "cache-control": "private, no-store" } },
   );
 }
