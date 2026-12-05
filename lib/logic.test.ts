@@ -112,14 +112,14 @@ test("a verse edge meets its neighbor at their blend", () => {
   const gold = "rgba(138, 75, 18, 1.000)";
   const join = verseJoin(green, gold);
   assert.equal(verseJoin(gold, green), join);
-  assert.notEqual(join, green);
-  assert.notEqual(join, gold);
-  assert.equal(verseJoin(green, null).includes("31, 92, 56"), false);
+  assert.equal(join, compositeOnPaper(gold));
+  assert.equal(verseJoin(green, null), compositeOnPaper(null));
   const translucent = "rgba(92, 185, 88, 0.725)";
   const solid = "rgb(18, 140, 55)";
   const edge = verseJoin(translucent, solid);
   assert.equal(verseJoin(solid, translucent), edge);
-  assert.equal(edge.endsWith("1.000)"), true);
+  assert.equal(edge, compositeOnPaper(translucent));
+  assert.equal(edge.includes("rgba"), false);
   const painted = compositeOnPaper(translucent);
   assert.equal(painted.startsWith("rgb("), true);
   assert.equal(painted.includes("0.725"), false);

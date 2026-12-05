@@ -70,8 +70,20 @@ export function compositeOnPaper(color: string | null): string {
   return `rgb(${channel(parsed.r, paper.r)}, ${channel(parsed.g, paper.g)}, ${channel(parsed.b, paper.b)})`;
 }
 
+function colorLuminance(color: string) {
+  const parsed = parseCssColor(color);
+  if (!parsed) return 0;
+  return 0.2126 * parsed.r + 0.7152 * parsed.g + 0.0722 * parsed.b;
+}
+
+/** The shared edge is the lighter of the two verse colors, so the join is not a darker third color. */
 export function verseJoin(own: string | null, neighbor: string | null) {
-  return mixCss(compositeOnPaper(own), compositeOnPaper(neighbor), 0.5);
+  const left = compositeOnPaper(own);
+  const right = compositeOnPaper(neighbor);
+  const leftLum = colorLuminance(left);
+  const rightLum = colorLuminance(right);
+  if (leftLum === rightLum) return left <= right ? left : right;
+  return leftLum > rightLum ? left : right;
 }
 
 export const DEFAULT_APP_COLOR = "#6d4c2f";

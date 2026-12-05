@@ -175,5 +175,8 @@ function blend(previous: string | null, own: string | null, next: string | null)
   const top = verseJoin(own, previous);
   const bottom = verseJoin(own, next);
   if (top === mid && bottom === mid) return mid;
-  return `linear-gradient(to bottom, ${top} 0%, ${mid} 28%, ${mid} 72%, ${bottom} 100%)`;
+  // The shared edge is only the last pixels. A long fade paints a darker band on the lighter verse.
+  if (top === mid) return `linear-gradient(to bottom, ${mid} 0px, ${mid} calc(100% - 2px), ${bottom} 100%)`;
+  if (bottom === mid) return `linear-gradient(to bottom, ${top} 0px, ${mid} 2px, ${mid} 100%)`;
+  return `linear-gradient(to bottom, ${top} 0px, ${mid} 2px, ${mid} calc(100% - 2px), ${bottom} 100%)`;
 }
