@@ -21,7 +21,7 @@ import {
   type TranslationId,
   type VerseRef,
 } from "@/lib/bible";
-import { applyAppColor, DEFAULT_APP_COLOR, parseColorSettings, parseHex, type ColorSettings } from "@/lib/color";
+import { applyAppColor, DEFAULT_APP_COLOR, PAPER, parseColorSettings, parseHex, type ColorSettings } from "@/lib/color";
 import {
   bookHasDownload,
   downloadAudioFile,
@@ -95,6 +95,7 @@ type EngineState = {
   download: DownloadState | null;
   historyTick: number;
   appColor: string;
+  paperColor: string;
   anonId: string;
   colors: ColorSettings;
   stats: StatsSnapshot | null;
@@ -140,6 +141,7 @@ type PlaybackValue = EngineState & {
   downloadBook: (book: string) => Promise<void>;
   setColors: (colors: ColorSettings) => void;
   setAppColor: (hex: string) => void;
+  setPaperColor: (hex: string) => void;
   refreshStats: () => Promise<void>;
   repeatsApply: boolean;
 };
@@ -165,6 +167,7 @@ function readBoot() {
       session: localStorage.getItem("bible-loop-session"),
       colors: localStorage.getItem("bible-loop-colors"),
       appColor: localStorage.getItem("bible-loop-app-color"),
+      paperColor: localStorage.getItem("bible-loop-paper-color"),
     });
   }
   return bootCache;
@@ -173,13 +176,14 @@ function readBoot() {
 function bootState(boot: string | null): EngineState {
   const base = initialState();
   if (!boot) return base;
-  const parsedBoot = JSON.parse(boot) as { anonId: string; session: string | null; colors: string | null; appColor: string | null };
+  const parsedBoot = JSON.parse(boot) as { anonId: string; session: string | null; colors: string | null; appColor: string | null; paperColor: string | null };
   const colors = parseColorSettings(parsedBoot.colors ? JSON.parse(parsedBoot.colors) : null);
   const stored = parsedBoot.session ? (JSON.parse(parsedBoot.session) as SessionSnapshot) : null;
   const configuration = stored ? parseConfiguration(stored.configuration) : null;
   const appColor = parsedBoot.appColor && parseHex(parsedBoot.appColor) ? parsedBoot.appColor : DEFAULT_APP_COLOR;
+  const paperColor = parsedBoot.paperColor && parseHex(parsedBoot.paperColor) ? parsedBoot.paperColor : PAPER;
   if (!stored || !configuration) {
-    return { ...base, ready: true, anonId: parsedBoot.anonId, colors, appColor };
+    return { ...base, ready: true, anonId: parsedBoot.anonId, colors, appColor, paperColor };
   }
   const verses = flattenRange(configuration.range);
   const cursor = resumeCursor(verses, stored.verse);
@@ -190,6 +194,7 @@ function bootState(boot: string | null): EngineState {
     anonId: parsedBoot.anonId,
     colors,
     appColor,
+    paperColor,
     engaged: stored.engaged,
     configuration,
     cursor,
@@ -236,6 +241,7 @@ function initialState(): EngineState {
     download: null,
     historyTick: 0,
     appColor: DEFAULT_APP_COLOR,
+    paperColor: PAPER,
     anonId: "",
     colors: parseColorSettings(null),
     stats: null,
@@ -318,8 +324,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   }, [state.ready, state.anonId]);
 
   useEffect(() => {
-    applyAppColor(state.appColor);
-  }, [state.appColor]);
+    applyAppColor(state.appColor, state.paperColor);
+  }, [state.appColor, state.paperColor]);
 
   useEffect(() => {
     if (!state.ready || !state.engaged) return;
@@ -858,6 +864,11 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         if (!parseHex(hex)) return;
         localStorage.setItem("bible-loop-app-color", hex);
         setState((current) => ({ ...current, appColor: hex }));
+      },
+      setPaperColor: (hex) => {
+        if (!parseHex(hex)) return;
+        localStorage.setItem("bible-loop-paper-color", hex);
+        setState((current) => ({ ...current, paperColor: hex }));
       },
       refreshStats,
     };

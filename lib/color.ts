@@ -61,13 +61,13 @@ export function mixCss(from: string, to: string, t: number) {
 }
 
 /** Paint a verse color on the page so a shared edge is opaque. A translucent overlap reads as a darker line. */
-export function compositeOnPaper(color: string | null): string {
-  const paper = parseCssColor(PAPER) ?? { r: 243, g: 238, b: 228, a: 1 };
+export function compositeOnPaper(color: string | null, paper: string = PAPER): string {
+  const page = parseCssColor(paper) ?? parseCssColor(PAPER) ?? { r: 243, g: 238, b: 228, a: 1 };
   const parsed = color ? parseCssColor(color) : null;
-  if (!parsed) return `rgb(${paper.r}, ${paper.g}, ${paper.b})`;
+  if (!parsed) return `rgb(${page.r}, ${page.g}, ${page.b})`;
   const alpha = Math.min(1, Math.max(0, parsed.a));
-  const channel = (ink: number, page: number) => Math.round(ink * alpha + page * (1 - alpha));
-  return `rgb(${channel(parsed.r, paper.r)}, ${channel(parsed.g, paper.g)}, ${channel(parsed.b, paper.b)})`;
+  const channel = (ink: number, sheet: number) => Math.round(ink * alpha + sheet * (1 - alpha));
+  return `rgb(${channel(parsed.r, page.r)}, ${channel(parsed.g, page.g)}, ${channel(parsed.b, page.b)})`;
 }
 
 function colorLuminance(color: string) {
@@ -77,9 +77,9 @@ function colorLuminance(color: string) {
 }
 
 /** The shared edge is the lighter of the two verse colors, so the join is not a darker third color. */
-export function verseJoin(own: string | null, neighbor: string | null) {
-  const left = compositeOnPaper(own);
-  const right = compositeOnPaper(neighbor);
+export function verseJoin(own: string | null, neighbor: string | null, paper: string = PAPER) {
+  const left = compositeOnPaper(own, paper);
+  const right = compositeOnPaper(neighbor, paper);
   const leftLum = colorLuminance(left);
   const rightLum = colorLuminance(right);
   if (leftLum === rightLum) return left <= right ? left : right;
@@ -116,8 +116,8 @@ function atLeastContrast(color: string, toward: string, background: string) {
   return toward;
 }
 
-export function readableOn(background: string | null) {
-  const surface = compositeOnPaper(background);
+export function readableOn(background: string | null, paper: string = PAPER) {
+  const surface = compositeOnPaper(background, paper);
   const dark = atLeastContrast(INK, "#000000", surface);
   const light = atLeastContrast(LIGHT_INK, "#ffffff", surface);
   const ink = contrastRatio(dark, surface) >= contrastRatio(light, surface) ? dark : light;
@@ -189,17 +189,20 @@ export function readableAccent(color: string, surfaces: string[]) {
   return best;
 }
 
-export function applyAppColor(hex: string) {
+export function applyAppColor(hex: string, paperHex: string = PAPER) {
   if (typeof document === "undefined") return;
   const color = parseHex(hex) ? hex : DEFAULT_APP_COLOR;
-  const accent = readableAccent(color, [PAPER]);
+  const paper = parseHex(paperHex) ? paperHex : PAPER;
+  const accent = readableAccent(color, [paper]);
+  const tone = readableOn(null, paper);
   const root = document.documentElement;
+  root.style.setProperty("--paper", paper);
+  root.style.setProperty("--ink", tone.ink);
+  root.style.setProperty("--muted", tone.muted);
   root.style.setProperty("--accent", accent);
-  root.style.setProperty("--on-accent", readableOn(accent).ink);
-  root.style.setProperty("--player", mixCss("#fffcf8", accent, 0.14));
-  root.style.setProperty("--line", mixCss(PAPER, accent, 0.38));
-  const muted = readableOn(PAPER).muted;
-  if (contrastRatio(muted, PAPER) >= 4.5) root.style.setProperty("--muted", muted);
+  root.style.setProperty("--on-accent", readableOn(accent, paper).ink);
+  root.style.setProperty("--player", mixCss(mixCss(paper, "#fffcf8", 0.4), accent, 0.08));
+  root.style.setProperty("--line", mixCss(paper, accent, 0.38));
 }
 
 export function mixColor(start: ColorStop, end: ColorStop, t: number) {

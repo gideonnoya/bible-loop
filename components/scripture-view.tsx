@@ -111,8 +111,8 @@ export function ScriptureView() {
           const key = verseKey(ref);
           const lines = translationsForVerse(playback.configuration, ref).filter((id) => verse.texts[id]);
           const own = colors[index];
-          const background = blend(colors[index - 1] ?? null, own, colors[index + 1] ?? null);
-          const tone = readableOn(own);
+          const background = blend(colors[index - 1] ?? null, own, colors[index + 1] ?? null, playback.paperColor);
+          const tone = readableOn(own, playback.paperColor);
           const playing = key === playingKey;
           return (
             <article
@@ -171,10 +171,10 @@ function hold(event: React.PointerEvent, onHold: () => void) {
   target.addEventListener("pointerleave", clear, { once: true });
 }
 
-function blend(previous: string | null, own: string | null, next: string | null) {
-  const mid = compositeOnPaper(own);
-  const top = verseJoin(own, previous);
-  const bottom = verseJoin(own, next);
+function blend(previous: string | null, own: string | null, next: string | null, paper: string) {
+  const mid = compositeOnPaper(own, paper);
+  const top = verseJoin(own, previous, paper);
+  const bottom = verseJoin(own, next, paper);
   if (top === mid && bottom === mid) return mid;
   // The shared edge is only the last pixels. A long fade paints a darker band on the lighter verse.
   if (top === mid) return `linear-gradient(to bottom, ${mid} 0px, ${mid} calc(100% - 2px), ${bottom} 100%)`;

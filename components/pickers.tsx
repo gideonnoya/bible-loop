@@ -30,7 +30,7 @@ function BookGrid() {
         {BOOKS.map((book) => {
           const exposure = playback.stats?.books[book.code];
           const color = exposureColor(exposure?.seconds ?? 0, exposure?.plays ?? 0, playback.stats?.maxPlays.book ?? 0, playback.colors.book);
-          const tone = readableOn(color);
+          const tone = readableOn(color, playback.paperColor);
           return (
             <div key={book.code} className="relative">
               <button
@@ -72,7 +72,7 @@ function ChapterGrid({ book, mode }: { book: string; mode: "browse" | "select" }
         {Array.from({ length: meta?.chapters ?? 0 }, (_, index) => index + 1).map((chapter) => {
           const exposure = playback.stats?.chapters[chapterKey(book, chapter)];
           const color = exposureColor(exposure?.seconds ?? 0, exposure?.plays ?? 0, playback.stats?.maxPlays.chapter ?? 0, playback.colors.chapter);
-          const tone = readableOn(color);
+          const tone = readableOn(color, playback.paperColor);
           const on = selected.includes(chapter);
           return (
             <button

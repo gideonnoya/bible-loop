@@ -136,4 +136,9 @@ test("text stays readable on pale, dark, and changed colors", () => {
   assert.notEqual(pale.toLowerCase(), "#f6e7a8");
   const kept = readableAccent("#6d4c2f", ["#f3eee4"]);
   assert.equal(kept.toLowerCase(), "#6d4c2f");
+  const tint = "rgba(18, 140, 55, 0.4)";
+  assert.notEqual(compositeOnPaper(tint, "#f3eee4"), compositeOnPaper(tint, "#d7e4f5"));
+  for (const paper of ["#f3eee4", "#1b1a17", "#d7e4f5"]) {
+    assert.ok(contrastRatio(readableOn(null, paper).ink, paper) >= 4.5, paper);
+  }
 });

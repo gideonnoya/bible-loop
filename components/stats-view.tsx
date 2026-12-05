@@ -32,6 +32,17 @@ export function StatsView() {
               onChange={(event) => playback.setAppColor(event.target.value)}
             />
           </div>
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <label className="text-sm" htmlFor="paper-color">Page</label>
+            <input
+              id="paper-color"
+              data-testid="paper-color"
+              type="color"
+              value={playback.paperColor}
+              aria-label="Page color"
+              onChange={(event) => playback.setPaperColor(event.target.value)}
+            />
+          </div>
         </div>
         <ColorEditor
           title="Verse colors"
