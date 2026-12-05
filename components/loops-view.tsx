@@ -140,7 +140,7 @@ export function LoopsView() {
       </section>
       <Dialog.Root open={open !== null} onOpenChange={(next) => { if (!next) setOpen(null); }}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-[#211c16]/30" />
+          <Dialog.Overlay className="veil fixed inset-0 z-50" />
           <Dialog.Content className="floating fixed left-1/2 top-24 z-50 w-[min(24rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-2xl bg-paper p-4" aria-describedby={undefined}>
             <Dialog.Title>{open?.name}</Dialog.Title>
             <div data-testid="loop-stats" className="mt-3 space-y-1 text-sm">

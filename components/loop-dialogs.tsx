@@ -11,7 +11,7 @@ export function SharePrompt() {
   return (
     <Dialog.Root open={open} onOpenChange={(next) => { if (!next) playback.dismissShare(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-[#211c16]/30" />
+        <Dialog.Overlay className="veil fixed inset-0 z-50" />
         <Dialog.Content className="floating fixed left-1/2 top-1/3 z-50 w-[min(24rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-2xl bg-paper p-4" aria-describedby={undefined}>
           <Dialog.Title className="text-lg">Replace the current loop?</Dialog.Title>
           <p className="mt-2 text-sm text-muted">This loop has not finished a full pass. You can save it to favourites first.</p>

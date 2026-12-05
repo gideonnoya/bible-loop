@@ -11,7 +11,7 @@ export function Pickers() {
   return (
     <Dialog.Root open={picker !== null} onOpenChange={(open) => { if (!open) playback.closePicker(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-[#211c16]/30" />
+        <Dialog.Overlay className="veil fixed inset-0 z-50" />
         <Dialog.Content className="floating fixed inset-x-3 top-6 z-50 max-h-[80dvh] overflow-y-auto rounded-2xl bg-paper p-4" aria-describedby={undefined}>
           {picker?.type === "book" ? <BookGrid /> : null}
           {picker?.type === "chapter" ? <ChapterGrid book={picker.book} mode={picker.mode} /> : null}
@@ -37,7 +37,7 @@ function BookGrid() {
                 type="button"
                 data-testid={`book-${book.code}`}
                 className="tile min-h-11 w-full py-2 pl-3 pr-24 text-left"
-                style={{ background: color ?? "transparent", color: color ? tone.ink : undefined }}
+                style={{ backgroundColor: color ?? "transparent", color: color ? tone.ink : undefined }}
                 onClick={() => playback.browseChapter(book.code, 1)}
                 onPointerDown={(event) => armHold(event, () => playback.holdBook(book.code))}
                 onContextMenu={(event) => event.preventDefault()}
@@ -80,7 +80,7 @@ function ChapterGrid({ book, mode }: { book: string; mode: "browse" | "select" }
               data-testid={`chapter-${chapter}`}
               data-selected={on ? "true" : "false"}
               className={`tile flex h-8 w-8 items-center justify-center text-sm ${on ? "font-semibold underline" : ""}`}
-              style={{ background: color ?? "transparent", color: color ? tone.ink : undefined }}
+              style={{ backgroundColor: color ?? "transparent", color: color ? tone.ink : undefined }}
               onClick={() => {
                 if (mode === "select") playback.toggleChapter(book, chapter);
                 else playback.browseChapter(book, chapter);
