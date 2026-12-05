@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { DEFAULT_TRANSLATION_ORDER } from "@/lib/bible";
 import { formatWhen } from "@/lib/format";
-import { loopLabel } from "@/lib/configuration";
-import { selectionVerseRefs } from "@/lib/configuration";
+import { loopLabel, selectionVerseRefs, translationsForVerse } from "@/lib/configuration";
 import { usePlayback } from "./playback-provider";
 
 export function SelectionBar() {
@@ -68,6 +68,26 @@ export function SelectionBar() {
             : "Loading how often this verse was heard."}
         </p>
       ) : null}
+      <div className="flex flex-wrap items-center gap-1 pt-1" data-testid="verse-translations">
+        {DEFAULT_TRANSLATION_ORDER.map((id) => {
+          const refs = selectionVerseRefs(selection);
+          const included = refs.filter((ref) => translationsForVerse(playback.configuration, ref).includes(id)).length;
+          const pressed = included === 0 ? false : included === refs.length ? true : "mixed";
+          return (
+            <button
+              key={id}
+              type="button"
+              data-testid={`verse-translation-${id}`}
+              aria-pressed={pressed === "mixed" ? "mixed" : pressed}
+              aria-label={`${id} for the selected verses`}
+              className={`min-h-11 px-2 text-sm ${pressed === false ? "text-muted" : "text-accent"}`}
+              onClick={() => playback.toggleVerseTranslation(id)}
+            >
+              {id}
+            </button>
+          );
+        })}
+      </div>
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <div className="flex items-center gap-2" data-testid="repeat-control">
           <button type="button" className="min-h-11 min-w-11 text-muted" onClick={() => playback.setPendingCount(playback.pendingCount - 1)} aria-label="Decrease repeats">

@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { bookName, verseKey, type VerseRef } from "@/lib/bible";
-import { exposureColor, PAPER, verseJoin } from "@/lib/color";
-import { selectionVerseRefs } from "@/lib/configuration";
+import { compositeOnPaper, exposureColor, verseJoin } from "@/lib/color";
+import { selectionVerseRefs, translationsForVerse } from "@/lib/configuration";
 import { usePlayback } from "./playback-provider";
 
 type ChapterPayload = {
@@ -109,7 +109,7 @@ export function ScriptureView() {
         {text?.verses.map((verse, index) => {
           const ref: VerseRef = { book: playback.displayBook, chapter: playback.displayChapter, verse: verse.verse };
           const key = verseKey(ref);
-          const lines = playback.configuration.translations.filter((id) => verse.texts[id]);
+          const lines = translationsForVerse(playback.configuration, ref).filter((id) => verse.texts[id]);
           const own = colors[index];
           const background = blend(colors[index - 1] ?? null, own, colors[index + 1] ?? null);
           const playing = key === playingKey;
@@ -171,7 +171,7 @@ function hold(event: React.PointerEvent, onHold: () => void) {
 }
 
 function blend(previous: string | null, own: string | null, next: string | null) {
-  const mid = own ?? PAPER;
+  const mid = compositeOnPaper(own);
   const top = verseJoin(own, previous);
   const bottom = verseJoin(own, next);
   if (top === mid && bottom === mid) return mid;

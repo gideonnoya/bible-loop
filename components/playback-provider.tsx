@@ -35,6 +35,7 @@ import {
   type SessionSnapshot,
 } from "@/lib/client-api";
 import {
+  canonicalize,
   configurationKey,
   decodeLoop,
   defaultConfiguration,
@@ -43,6 +44,9 @@ import {
   getCount,
   parseConfiguration,
   selectionVerseRefs,
+  toggleVerseTranslations,
+  translationsForVerse,
+  translationsUsed,
   type Cursor,
   type LoopConfiguration,
   type VerseSelection,
@@ -126,6 +130,7 @@ type PlaybackValue = EngineState & {
   setRepeats: () => boolean;
   clearSelection: () => void;
   setTranslations: (translations: TranslationId[]) => void;
+  toggleVerseTranslation: (id: TranslationId) => void;
   saveCurrent: (name: string, favorite: boolean) => Promise<void>;
   acceptShare: (name: string | null) => Promise<void>;
   dismissShare: () => void;
@@ -374,12 +379,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     const current = stateRef.current;
     const verses = flattenRange(current.configuration.range);
     const counts = verses.map((verse) => getCount(current.configuration, verse));
-    const next = stepCursor(
-      current.cursor,
-      verses.length,
-      current.configuration.translations.length,
-      counts,
-    );
+    const translationCounts = verses.map((verse) => translationsForVerse(current.configuration, verse).length);
+    const next = stepCursor(current.cursor, verses.length, translationCounts, counts);
     const verse = verses[next.cursor.verseIndex] ?? verses[0];
     if (next.finishedPass && current.anonId) {
       void enqueue(current.anonId, { kind: "finish", configuration: current.configuration }).then(() => refreshStats());
@@ -411,7 +412,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     if (!resolved.playable) return;
     const verses = flattenRange(configuration.range);
     const verse = verses[state.cursor.verseIndex];
-    const translation = configuration.translations[state.cursor.translationIndex];
+    const translation = verse ? translationsForVerse(configuration, verse)[state.cursor.translationIndex] : undefined;
     if (!verse || !translation) return;
     const timing = chapterTiming(translation, verse.book, verse.chapter);
     const window = timing?.verses.find(([number]) => number === verse.verse);
@@ -435,7 +436,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           offline: {
             book: verse.book,
             chapter: verse.chapter,
-            bookHasAny: bookHasDownload(verse.book, configuration.translations),
+            bookHasAny: bookHasDownload(verse.book, translationsUsed(configuration, chapterVerseRefs(verse.book, verse.chapter))),
           },
         }));
         return;
@@ -466,7 +467,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
             offline: {
               book: verse.book,
               chapter: verse.chapter,
-              bookHasAny: bookHasDownload(verse.book, configuration.translations),
+              bookHasAny: bookHasDownload(verse.book, translationsUsed(configuration, chapterVerseRefs(verse.book, verse.chapter))),
             },
           }));
         }
@@ -582,7 +583,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<PlaybackValue>(() => {
     const playingVerse = currentVerse(state.configuration, state.cursor);
-    const playingTranslation = state.configuration.translations[state.cursor.translationIndex] ?? null;
+    const playingTranslation = playingVerse
+      ? translationsForVerse(state.configuration, playingVerse)[state.cursor.translationIndex] ?? null
+      : null;
     const selected = state.selection ? selectionVerseRefs(state.selection) : [];
     const inLoop = new Set(flattenRange(state.configuration.range).map((verse) => verseKey(verse)));
     const repeatsApply = selected.some((verse) => inLoop.has(verseKey(verse)));
@@ -673,7 +676,12 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         const range = state.selection.kind === "chapters"
           ? { kind: "chapters" as const, book: state.selection.book, chapters: [...state.selection.chapters] }
           : { kind: "verses" as const, start: state.selection.anchor, end: state.selection.end ?? state.selection.anchor };
-        applyConfiguration({ range, translations: state.configuration.translations, counts }, state.playing);
+        applyConfiguration({
+          range,
+          translations: state.configuration.translations,
+          verseTranslations: state.configuration.verseTranslations,
+          counts,
+        }, state.playing);
       },
       setRepeats: () => {
         if (!state.selection) return false;
@@ -684,13 +692,19 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         const counts = emptyCountsFor(state.configuration, inside, state.pendingCount);
         const configuration = { ...state.configuration, counts };
         const verses = flattenRange(configuration.range);
+        const lists = verses.map((verse) => translationsForVerse(configuration, verse));
         const count = getCount(configuration, verses[state.cursor.verseIndex] ?? verses[0]);
+        const translationCount = lists[state.cursor.verseIndex]?.length ?? 1;
         let cursor = state.cursor;
-        if (cursor.repeatIndex >= count) {
+        if (cursor.repeatIndex >= count || cursor.translationIndex >= translationCount) {
           const stepped = stepCursor(
-            { verseIndex: cursor.verseIndex, repeatIndex: count - 1, translationIndex: configuration.translations.length - 1 },
+            {
+              verseIndex: cursor.verseIndex,
+              repeatIndex: Math.min(cursor.repeatIndex, count - 1),
+              translationIndex: translationCount - 1,
+            },
             verses.length,
-            configuration.translations.length,
+            lists.map((list) => list.length),
             verses.map((verse) => getCount(configuration, verse)),
           );
           cursor = stepped.cursor;
@@ -710,11 +724,24 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         if (translations.length === 0) return;
         setState((current) => ({
           ...current,
-          configuration: { ...current.configuration, translations },
+          configuration: canonicalize({ ...current.configuration, translations }),
           cursor: { ...current.cursor, translationIndex: 0 },
           passCompleted: false,
           playNonce: current.playNonce + 1,
         }));
+      },
+      toggleVerseTranslation: (id) => {
+        if (!state.selection) return;
+        setState((current) => {
+          if (!current.selection) return current;
+          return {
+            ...current,
+            configuration: toggleVerseTranslations(current.configuration, selectionVerseRefs(current.selection), id),
+            cursor: { ...current.cursor, translationIndex: 0 },
+            passCompleted: false,
+            playNonce: current.playNonce + 1,
+          };
+        });
       },
       saveCurrent: async (name, favorite) => {
         const current = state;
@@ -755,7 +782,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       },
       playConfiguration: (configuration) => applyConfiguration(configuration, true),
       downloadChapter: async (book, chapter) => {
-        const translations = state.configuration.translations;
+        const translations = translationsUsed(state.configuration, chapterVerseRefs(book, chapter));
         const files = translations.flatMap((translation) => {
           const timing = chapterTiming(translation, book, chapter);
           return timing ? [{ translation, file: timing.file }] : [];
@@ -792,11 +819,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       },
       downloadBook: async (book) => {
         const meta = bookByCode(book);
-        const translations = state.configuration.translations;
         if (!meta) return;
         const files = [];
         for (let chapter = 1; chapter <= meta.chapters; chapter += 1) {
-          for (const translation of translations) {
+          for (const translation of translationsUsed(state.configuration, chapterVerseRefs(book, chapter))) {
             const timing = chapterTiming(translation, book, chapter);
             if (timing) files.push({ translation, file: timing.file, chapter });
           }

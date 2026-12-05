@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { exposureColor, mixColor, verseJoin } from "./color";
+import { compositeOnPaper, exposureColor, mixColor, verseJoin } from "./color";
 import {
   configurationKey,
   decodeLoop,
@@ -8,6 +8,8 @@ import {
   encodeLoop,
   flattenRange,
   parseConfiguration,
+  toggleVerseTranslations,
+  translationsForVerse,
 } from "./configuration";
 import { resumeCursor, stepCursor } from "./playback-logic";
 import { chapterVerseNumbers } from "./timings";
@@ -54,6 +56,26 @@ test("a count plays every translation that many times before the next verse", ()
   assert.deepEqual(last.cursor, { verseIndex: 0, repeatIndex: 0, translationIndex: 0 });
 });
 
+test("a verse can keep several translations while the next verse keeps its own", () => {
+  const onlyEnglish = { ...defaultConfiguration(), translations: ["ESV" as const] };
+  const added = toggleVerseTranslations(onlyEnglish, [{ book: "MAT", chapter: 1, verse: 1 }], "PDT");
+  assert.deepEqual(translationsForVerse(added, { book: "MAT", chapter: 1, verse: 1 }), ["ESV", "PDT"]);
+  assert.deepEqual(translationsForVerse(added, { book: "MAT", chapter: 1, verse: 2 }), ["ESV"]);
+  const both = toggleVerseTranslations(added, [{ book: "MAT", chapter: 1, verse: 1 }], "HSV");
+  assert.deepEqual(translationsForVerse(both, { book: "MAT", chapter: 1, verse: 1 }), ["ESV", "PDT", "HSV"]);
+  const decoded = decodeLoop(encodeLoop(both));
+  assert.deepEqual(translationsForVerse(decoded!, { book: "MAT", chapter: 1, verse: 1 }), ["ESV", "PDT", "HSV"]);
+  assert.deepEqual(translationsForVerse(decoded!, { book: "MAT", chapter: 1, verse: 2 }), ["ESV"]);
+  let cursor = { verseIndex: 0, repeatIndex: 0, translationIndex: 0 };
+  const perVerse = [3, 1];
+  cursor = stepCursor(cursor, 2, perVerse, [1, 1]).cursor;
+  assert.deepEqual(cursor, { verseIndex: 0, repeatIndex: 0, translationIndex: 1 });
+  cursor = stepCursor(cursor, 2, perVerse, [1, 1]).cursor;
+  assert.deepEqual(cursor, { verseIndex: 0, repeatIndex: 0, translationIndex: 2 });
+  cursor = stepCursor(cursor, 2, perVerse, [1, 1]).cursor;
+  assert.deepEqual(cursor, { verseIndex: 1, repeatIndex: 0, translationIndex: 0 });
+});
+
 test("resume starts the verse over, not a later translation", () => {
   const verses = flattenRange({ kind: "chapters", book: "LUK", chapters: [1] });
   const cursor = resumeCursor(verses, { book: "LUK", chapter: 1, verse: 37 });
@@ -93,4 +115,12 @@ test("a verse edge meets its neighbor at their blend", () => {
   assert.notEqual(join, green);
   assert.notEqual(join, gold);
   assert.equal(verseJoin(green, null).includes("31, 92, 56"), false);
+  const translucent = "rgba(92, 185, 88, 0.725)";
+  const solid = "rgb(18, 140, 55)";
+  const edge = verseJoin(translucent, solid);
+  assert.equal(verseJoin(solid, translucent), edge);
+  assert.equal(edge.endsWith("1.000)"), true);
+  const painted = compositeOnPaper(translucent);
+  assert.equal(painted.startsWith("rgb("), true);
+  assert.equal(painted.includes("0.725"), false);
 });

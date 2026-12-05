@@ -60,8 +60,18 @@ export function mixCss(from: string, to: string, t: number) {
   return `rgba(${channel(start.r, end.r)}, ${channel(start.g, end.g)}, ${channel(start.b, end.b)}, ${alpha.toFixed(3)})`;
 }
 
+/** Paint a verse color on the page so a shared edge is opaque. A translucent overlap reads as a darker line. */
+export function compositeOnPaper(color: string | null): string {
+  const paper = parseCssColor(PAPER) ?? { r: 243, g: 238, b: 228, a: 1 };
+  const parsed = color ? parseCssColor(color) : null;
+  if (!parsed) return `rgb(${paper.r}, ${paper.g}, ${paper.b})`;
+  const alpha = Math.min(1, Math.max(0, parsed.a));
+  const channel = (ink: number, page: number) => Math.round(ink * alpha + page * (1 - alpha));
+  return `rgb(${channel(parsed.r, paper.r)}, ${channel(parsed.g, paper.g)}, ${channel(parsed.b, paper.b)})`;
+}
+
 export function verseJoin(own: string | null, neighbor: string | null) {
-  return mixCss(own ?? PAPER, neighbor ?? PAPER, 0.5);
+  return mixCss(compositeOnPaper(own), compositeOnPaper(neighbor), 0.5);
 }
 
 export const DEFAULT_APP_COLOR = "#6d4c2f";

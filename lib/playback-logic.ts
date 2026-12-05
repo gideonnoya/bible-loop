@@ -3,17 +3,24 @@ import { verseWindow } from "./timings";
 import {
   flattenRange,
   getCount,
+  translationsForVerse,
   type Cursor,
   type LoopConfiguration,
 } from "./configuration";
 
+function translationsAt(translationCount: number | readonly number[], verseIndex: number) {
+  const value = typeof translationCount === "number" ? translationCount : translationCount[verseIndex] ?? 1;
+  return Math.max(1, value);
+}
+
 export function stepCursor(
   cursor: Cursor,
   verseCount: number,
-  translationCount: number,
+  translationCount: number | readonly number[],
   counts: number[],
 ): { cursor: Cursor; finishedPass: boolean } {
-  if (verseCount <= 0 || translationCount <= 0) {
+  const translationTotal = typeof translationCount === "number" ? translationCount : translationCount.reduce((sum, count) => sum + count, 0);
+  if (verseCount <= 0 || translationTotal <= 0) {
     return { cursor: { verseIndex: 0, repeatIndex: 0, translationIndex: 0 }, finishedPass: false };
   }
   let { verseIndex, repeatIndex, translationIndex } = cursor;
@@ -21,7 +28,7 @@ export function stepCursor(
     return { cursor: { verseIndex: 0, repeatIndex: 0, translationIndex: 0 }, finishedPass: false };
   }
   translationIndex += 1;
-  if (translationIndex >= translationCount) {
+  if (translationIndex >= translationsAt(translationCount, verseIndex)) {
     translationIndex = 0;
     repeatIndex += 1;
     const count = Math.max(1, counts[verseIndex] ?? 1);
@@ -46,25 +53,32 @@ export function resumeCursor(verses: VerseRef[], verse: VerseRef | null): Cursor
 
 export function resolvePlayable(configuration: LoopConfiguration, cursor: Cursor) {
   const verses = flattenRange(configuration.range);
-  const translationCount = configuration.translations.length;
-  if (verses.length === 0 || translationCount === 0) {
+  const lists = verses.map((verse) => translationsForVerse(configuration, verse));
+  const translationCounts = lists.map((list) => list.length);
+  if (verses.length === 0 || translationCounts.every((count) => count === 0)) {
     return { cursor: { verseIndex: 0, repeatIndex: 0, translationIndex: 0 }, finishes: 0, playable: false };
   }
   let current = { ...cursor };
-  if (current.verseIndex < 0 || current.verseIndex >= verses.length || current.translationIndex < 0 || current.translationIndex >= translationCount) {
+  const startingList = lists[current.verseIndex] ?? [];
+  if (
+    current.verseIndex < 0 ||
+    current.verseIndex >= verses.length ||
+    current.translationIndex < 0 ||
+    current.translationIndex >= startingList.length
+  ) {
     current = { verseIndex: 0, repeatIndex: 0, translationIndex: 0 };
   }
   const counts = verses.map((verse) => getCount(configuration, verse));
   let finishes = 0;
-  const limit = verses.length * translationCount * 4 + 8;
+  const limit = verses.length * Math.max(...translationCounts, 1) * 4 + 8;
   for (let attempt = 0; attempt < limit; attempt += 1) {
     const verse = verses[current.verseIndex];
-    const translation = configuration.translations[current.translationIndex];
-    const window = verseWindow(translation, verse);
+    const translation = lists[current.verseIndex]?.[current.translationIndex];
+    const window = translation ? verseWindow(translation, verse) : null;
     if (window && window.duration > 0.05) {
       return { cursor: current, finishes, playable: true };
     }
-    const next = stepCursor(current, verses.length, translationCount, counts);
+    const next = stepCursor(current, verses.length, translationCounts, counts);
     current = next.cursor;
     if (next.finishedPass) finishes += 1;
     if (finishes > 1) break;

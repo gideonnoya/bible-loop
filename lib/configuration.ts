@@ -19,6 +19,7 @@ export type LoopRange =
 export type LoopConfiguration = {
   range: LoopRange;
   translations: TranslationId[];
+  verseTranslations?: Record<string, TranslationId[]>;
   counts: Record<string, number>;
 };
 
@@ -39,6 +40,61 @@ export function defaultConfiguration(): LoopConfiguration {
 export function getCount(configuration: LoopConfiguration, ref: VerseRef) {
   const count = configuration.counts[verseKey(ref)];
   return count && count > 1 ? count : 1;
+}
+
+export function translationsForVerse(configuration: LoopConfiguration, ref: VerseRef): TranslationId[] {
+  const order = configuration.translations;
+  const specific = configuration.verseTranslations?.[verseKey(ref)];
+  if (!specific || specific.length === 0) return [...order];
+  const picked = order.filter((id) => specific.includes(id));
+  return picked.length > 0 ? picked : [...order];
+}
+
+export function translationsUsed(configuration: LoopConfiguration, refs: VerseRef[]): TranslationId[] {
+  const seen = new Set<TranslationId>();
+  for (const ref of refs) {
+    for (const id of translationsForVerse(configuration, ref)) seen.add(id);
+  }
+  return configuration.translations.filter((id) => seen.has(id));
+}
+
+export function toggleVerseTranslations(
+  configuration: LoopConfiguration,
+  refs: VerseRef[],
+  id: TranslationId,
+): LoopConfiguration {
+  if (refs.length === 0 || !isTranslationId(id)) return configuration;
+  const selected = new Set(refs.map((ref) => verseKey(ref)));
+  const lists = refs.map((ref) => translationsForVerse(configuration, ref));
+  const allOn = lists.every((list) => list.includes(id));
+  let translations = configuration.translations;
+  const verseTranslations = { ...(configuration.verseTranslations ?? {}) };
+  if (!allOn && !translations.includes(id)) {
+    translations = DEFAULT_TRANSLATION_ORDER.filter((item) => item === id || translations.includes(item));
+    for (const ref of flattenRange(configuration.range)) {
+      const key = verseKey(ref);
+      if (selected.has(key) || verseTranslations[key]) continue;
+      verseTranslations[key] = [...configuration.translations];
+    }
+  }
+  for (let index = 0; index < refs.length; index += 1) {
+    const current = lists[index];
+    const next = allOn ? current.filter((item) => item !== id) : current.includes(id) ? current : [...current, id];
+    verseTranslations[verseKey(refs[index])] = next.length > 0 ? next : current;
+  }
+  return canonicalize({ ...configuration, translations, verseTranslations });
+}
+
+function verseTranslationMap(configuration: LoopConfiguration): Record<string, TranslationId[]> | undefined {
+  const order = configuration.translations;
+  const raw = configuration.verseTranslations ?? {};
+  const result: Record<string, TranslationId[]> = {};
+  for (const key of Object.keys(raw).sort()) {
+    const picked = order.filter((id) => (raw[key] ?? []).includes(id));
+    if (picked.length === 0 || picked.length === order.length) continue;
+    result[key] = picked;
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
 }
 
 export function flattenRange(range: LoopRange): VerseRef[] {
@@ -79,6 +135,12 @@ export function canonicalize(configuration: LoopConfiguration): LoopConfiguratio
     if (count > 1) counts[key] = Math.min(count, 99);
   }
   const orderedCounts = Object.fromEntries(Object.keys(counts).sort().map((key) => [key, counts[key]]));
+  const verseTranslations = verseTranslationMap(configuration);
+  const shared = {
+    translations: [...configuration.translations],
+    ...(verseTranslations ? { verseTranslations } : {}),
+    counts: orderedCounts,
+  };
   if (configuration.range.kind === "chapters") {
     return {
       range: {
@@ -86,8 +148,7 @@ export function canonicalize(configuration: LoopConfiguration): LoopConfiguratio
         book: configuration.range.book,
         chapters: [...new Set(configuration.range.chapters)].sort((a, b) => a - b),
       },
-      translations: [...configuration.translations],
-      counts: orderedCounts,
+      ...shared,
     };
   }
   const [start, end] = compareRefs(configuration.range.start, configuration.range.end) <= 0
@@ -95,8 +156,7 @@ export function canonicalize(configuration: LoopConfiguration): LoopConfiguratio
     : [configuration.range.end, configuration.range.start];
   return {
     range: { kind: "verses", start, end },
-    translations: [...configuration.translations],
-    counts: orderedCounts,
+    ...shared,
   };
 }
 
@@ -178,6 +238,19 @@ export function parseConfiguration(value: unknown): LoopConfiguration | null {
     if (!translations.includes(translation)) translations.push(translation);
   }
   if (translations.length === 0) return null;
+  const verseTranslations: Record<string, TranslationId[]> = {};
+  if (raw.verseTranslations && typeof raw.verseTranslations === "object") {
+    for (const [key, value] of Object.entries(raw.verseTranslations)) {
+      if (!/^[\dA-Z]{2,3}\.\d+\.\d+$/.test(key) || !Array.isArray(value)) return null;
+      const ids: TranslationId[] = [];
+      for (const id of value) {
+        if (typeof id !== "string" || !isTranslationId(id) || !translations.includes(id)) return null;
+        if (!ids.includes(id)) ids.push(id);
+      }
+      if (ids.length === 0) return null;
+      verseTranslations[key] = ids;
+    }
+  }
   const counts: Record<string, number> = {};
   if (raw.counts && typeof raw.counts === "object") {
     for (const [key, count] of Object.entries(raw.counts)) {
@@ -186,7 +259,12 @@ export function parseConfiguration(value: unknown): LoopConfiguration | null {
       counts[key] = count;
     }
   }
-  const configuration = canonicalize({ range, translations, counts });
+  const configuration = canonicalize({
+    range,
+    translations,
+    ...(Object.keys(verseTranslations).length > 0 ? { verseTranslations } : {}),
+    counts,
+  });
   if (flattenRange(configuration.range).length === 0) return null;
   return configuration;
 }
