@@ -1,0 +1,6 @@
+# MY_AWS_REGION is a region name, not a credential. The same short string
+# already appears in the AWS SDK and in Netlify's regional blob store, so the
+# secrets scan would fail the build on library code. Scanning stays on.
+# MY_AWS_ACCESS_KEY_ID and MY_AWS_SECRET_ACCESS_KEY are still scanned.
+[build.environment]
+  SECRETS_SCAN_OMIT_KEYS = "MY_AWS_REGION"

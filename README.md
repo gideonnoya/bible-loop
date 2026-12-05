@@ -11,6 +11,8 @@ Netlify reserves environment variable names that start with `AWS_`. The app read
 
 Copy `.env.example` and fill in the same values under the new names. Do not commit those values.
 
+`MY_AWS_REGION` is a region name. Netlify's secrets scan stays on, and that name is omitted because the same short string already appears in the AWS SDK and in Netlify's regional blob store. The access key and secret are still scanned, and they are read only from server code.
+
 ## Getting Started
 
 First, run the development server:

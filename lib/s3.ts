@@ -8,11 +8,15 @@ const FILESETS = new Set(Object.values(TRANSLATIONS).map((translation) => transl
 
 let client: S3Client | null = null;
 
+function setting(name: "MY_AWS_REGION" | "MY_AWS_ENDPOINT_URL_S3" | "MY_AWS_ACCESS_KEY_ID" | "MY_AWS_SECRET_ACCESS_KEY") {
+  return process.env[name];
+}
+
 function s3() {
-  const region = process.env.MY_AWS_REGION;
-  const endpoint = process.env.MY_AWS_ENDPOINT_URL_S3;
-  const accessKeyId = process.env.MY_AWS_ACCESS_KEY_ID;
-  const secretAccessKey = process.env.MY_AWS_SECRET_ACCESS_KEY;
+  const region = setting("MY_AWS_REGION");
+  const endpoint = setting("MY_AWS_ENDPOINT_URL_S3");
+  const accessKeyId = setting("MY_AWS_ACCESS_KEY_ID");
+  const secretAccessKey = setting("MY_AWS_SECRET_ACCESS_KEY");
   if (!region || !endpoint || !accessKeyId || !secretAccessKey) {
     throw new Error("Audio storage is not configured.");
   }
