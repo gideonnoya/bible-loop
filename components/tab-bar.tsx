@@ -14,7 +14,7 @@ export function TabBar() {
   return (
     <nav
       data-testid="tab-bar"
-      className="fixed inset-x-0 bottom-0 z-40 flex h-14 border-t border-line bg-player pb-[env(safe-area-inset-bottom)]"
+      className="dock flex h-16 items-center bg-player px-2 pb-[env(safe-area-inset-bottom)]"
     >
       {TABS.map((tab) => {
         const active = pathname === tab.href;
@@ -24,7 +24,7 @@ export function TabBar() {
             href={tab.href}
             data-testid={tab.testId}
             aria-current={active ? "page" : undefined}
-            className={`flex flex-1 items-center justify-center text-sm ${active ? "font-semibold text-ink" : "text-muted"}`}
+            className={`flex h-11 flex-1 items-center justify-center text-sm ${active ? "chip-on font-semibold" : "text-muted"}`}
           >
             {tab.label}
           </Link>

@@ -33,9 +33,11 @@ export function PlayerBar() {
     : null;
 
   return (
-    <div data-testid="player" className="fixed inset-x-0 bottom-14 z-30 border-t border-line bg-player shadow-[0_-10px_18px_-16px_rgba(33,28,22,0.65)]">
-      <div className="h-0.5 overflow-hidden bg-line">
-        <div ref={bindPlayerProgress} data-testid="player-progress" className="h-full origin-left bg-accent" style={{ transform: "scaleX(0)" }} />
+    <div data-testid="player" className="floating rounded-2xl bg-player">
+      <div className="px-3 pt-2">
+        <div className="inset-field h-1.5 overflow-hidden rounded-full bg-line">
+          <div ref={bindPlayerProgress} data-testid="player-progress" className="h-full origin-left bg-accent" style={{ transform: "scaleX(0)" }} />
+        </div>
       </div>
       {playback.offline ? (
         <OfflineNotice />
@@ -52,19 +54,19 @@ export function PlayerBar() {
               {minutesLeft ? ` · ${minutesLeft} min` : ""}
             </div>
           </div>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               data-testid="play-pause"
               onClick={playback.togglePlay}
-              className="min-h-11 min-w-16 rounded-full bg-accent px-3 text-sm font-medium text-on-accent"
+              className="chip-accent min-h-11 min-w-16 px-4 text-sm font-medium"
             >
               {playback.playing ? "Pause" : "Play"}
             </button>
             <SpeedMenu />
             <SleepMenu minutesLeft={minutesLeft} />
             <TranslationsMenu />
-            <button type="button" data-testid="save-loop" className="min-h-11 px-2 text-sm text-accent" onClick={() => setSaveOpen(true)}>
+            <button type="button" data-testid="save-loop" className="chip min-h-11 px-3 text-sm text-accent" onClick={() => setSaveOpen(true)}>
               Save
             </button>
             <ShareButton />
@@ -80,11 +82,11 @@ function SpeedMenu() {
   const { speed, setSpeed } = usePlayback();
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger data-testid="speed-button" className="min-h-11 px-2 text-sm text-ink">
+      <DropdownMenu.Trigger data-testid="speed-button" className="chip min-h-11 px-3 text-sm text-ink">
         {formatSpeed(speed)}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content side="top" align="end" className="z-50 min-w-24 bg-paper p-1">
+        <DropdownMenu.Content side="top" align="end" className="floating z-50 min-w-24 rounded-xl bg-paper p-1">
           {SPEEDS.map((item) => (
             <DropdownMenu.Item key={item} className={menuItem} data-testid={`speed-${item}`} onSelect={() => setSpeed(item)}>
               {formatSpeed(item)}
@@ -100,11 +102,11 @@ function SleepMenu({ minutesLeft }: { minutesLeft: number | null }) {
   const { setSleepMinutes, sleepUntil } = usePlayback();
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger data-testid="sleep-button" className="min-h-11 px-2 text-sm text-ink">
+      <DropdownMenu.Trigger data-testid="sleep-button" className="chip min-h-11 px-3 text-sm text-ink">
         {minutesLeft ? `${minutesLeft}m` : sleepUntil ? "On" : "Sleep"}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content side="top" align="end" className="z-50 min-w-28 bg-paper p-1">
+        <DropdownMenu.Content side="top" align="end" className="floating z-50 min-w-28 rounded-xl bg-paper p-1">
           {SLEEP_MINUTES.map((minutes) => (
             <DropdownMenu.Item key={minutes} className={menuItem} data-testid={`sleep-${minutes}`} onSelect={() => setSleepMinutes(minutes)}>
               {minutes} min
@@ -139,21 +141,21 @@ function TranslationsMenu() {
   };
   return (
     <Popover.Root>
-      <Popover.Trigger data-testid="translations-button" className="min-h-11 px-2 text-sm text-ink">
+      <Popover.Trigger data-testid="translations-button" className="chip min-h-11 px-3 text-sm text-ink">
         Texts
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content side="top" align="end" className="z-50 w-56 bg-paper p-3">
+        <Popover.Content side="top" align="end" className="floating z-50 w-56 rounded-xl bg-paper p-3">
           <p className="mb-2 text-xs text-muted">Order used for reading and playback</p>
           <ul className="space-y-1">
             {configuration.translations.map((id, index) => (
               <li key={id} className="flex items-center justify-between gap-2 text-sm">
                 <span>{id}</span>
                 <span className="flex gap-1">
-                  <button type="button" className="min-h-9 px-2" data-testid={`translation-up-${id}`} onClick={() => move(index, -1)} aria-label={`Move ${id} up`}>
+                  <button type="button" className="chip min-h-9 px-2" data-testid={`translation-up-${id}`} onClick={() => move(index, -1)} aria-label={`Move ${id} up`}>
                     Up
                   </button>
-                  <button type="button" className="min-h-9 px-2" data-testid={`translation-down-${id}`} onClick={() => move(index, 1)} aria-label={`Move ${id} down`}>
+                  <button type="button" className="chip min-h-9 px-2" data-testid={`translation-down-${id}`} onClick={() => move(index, 1)} aria-label={`Move ${id} down`}>
                     Down
                   </button>
                 </span>
@@ -170,7 +172,7 @@ function TranslationsMenu() {
                   data-testid={`translation-toggle-${id}`}
                   aria-pressed={on}
                   onClick={() => toggle(id)}
-                  className={`min-h-9 flex-1 text-xs ${on ? "text-accent" : "text-muted"}`}
+                  className={`min-h-9 flex-1 text-xs ${on ? "chip-accent" : "chip text-muted"}`}
                 >
                   {id}
                 </button>
@@ -190,7 +192,7 @@ function ShareButton() {
     <button
       type="button"
       data-testid="share-loop"
-      className="min-h-11 px-2 text-sm text-accent"
+      className="chip min-h-11 px-3 text-sm text-accent"
       onClick={async () => {
         const link = `${window.location.origin}/listen?loop=${encodeLoop(configuration)}`;
         if (navigator.share) {
@@ -240,16 +242,16 @@ function SaveForm({ onClose }: { onClose: () => void }) {
         onChange={(event) => setName(event.target.value)}
         placeholder="Name this loop"
         aria-label="Loop name"
-        className="min-h-11 flex-1 bg-paper px-1 text-sm"
+        className="inset-field min-h-11 flex-1 rounded-lg bg-paper px-3 text-sm"
       />
       <label className="flex min-h-11 items-center gap-2 text-sm">
         <input data-testid="save-favorite" type="checkbox" checked={favorite} onChange={(event) => setFavorite(event.target.checked)} />
         Favourite
       </label>
-      <button type="submit" data-testid="save-submit" className="min-h-11 px-2 text-sm text-accent">
+      <button type="submit" data-testid="save-submit" className="chip-accent min-h-11 px-3 text-sm">
         Save
       </button>
-      <button type="button" className="min-h-11 px-2 text-sm text-muted" onClick={onClose}>
+      <button type="button" className="chip min-h-11 px-3 text-sm text-muted" onClick={onClose}>
         Close
       </button>
       {error ? <p className="w-full text-xs text-accent">{error}</p> : null}
@@ -268,10 +270,10 @@ function OfflineNotice() {
     <div data-testid="offline-message" className="space-y-2 px-3 py-3 text-sm">
       <p>{message}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" data-testid="offline-download-chapter" className="min-h-11 px-1 text-sm text-accent" onClick={() => downloadChapter(offline.book, offline.chapter)}>
+        <button type="button" data-testid="offline-download-chapter" className="chip-accent min-h-11 px-3 text-sm" onClick={() => downloadChapter(offline.book, offline.chapter)}>
           Download {name} {offline.chapter}
         </button>
-        <button type="button" data-testid="offline-download-book" className="min-h-11 px-1 text-sm text-accent" onClick={() => downloadBook(offline.book)}>
+        <button type="button" data-testid="offline-download-book" className="chip min-h-11 px-3 text-sm text-accent" onClick={() => downloadBook(offline.book)}>
           Download {name}
         </button>
       </div>

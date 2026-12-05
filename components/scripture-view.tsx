@@ -67,15 +67,15 @@ export function ScriptureView() {
   }) ?? [];
 
   return (
-    <div data-testid="scripture" className="pb-80">
-      <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-paper px-4 py-3 shadow-[0_10px_18px_-16px_rgba(33,28,22,0.7)]">
-        <button type="button" data-testid="book-button" className="min-h-11 text-left text-base" onClick={playback.openBookPicker}>
+    <div data-testid="scripture" className="pb-96">
+      <header className="raised sticky top-0 z-20 flex flex-wrap items-center gap-2 bg-paper px-3 py-2">
+        <button type="button" data-testid="book-button" className="chip min-h-11 px-3 text-left text-base" onClick={playback.openBookPicker}>
           {bookName(playback.displayBook)}
         </button>
         <button
           type="button"
           data-testid="chapter-button"
-          className="min-h-11 min-w-11 text-base"
+          className="chip min-h-11 min-w-11 text-base"
           onPointerDown={(event) => hold(event, () => playback.holdChapter(playback.displayBook, playback.displayChapter))}
           onClick={() => playback.openChapterPicker(playback.displayBook, "browse")}
         >
@@ -84,7 +84,7 @@ export function ScriptureView() {
         <button
           type="button"
           data-testid="select-chapters"
-          className="min-h-11 px-1 text-sm text-muted"
+          className="chip min-h-11 px-3 text-sm text-muted"
           onClick={() => playback.openChapterPicker(playback.displayBook, "select")}
         >
           Select
@@ -92,7 +92,7 @@ export function ScriptureView() {
         <button
           type="button"
           data-testid="download-chapter"
-          className="ml-auto min-h-11 text-sm text-accent"
+          className="chip ml-auto min-h-11 px-3 text-sm text-accent"
           onClick={() => playback.downloadChapter(playback.displayBook, playback.displayChapter)}
         >
           Download

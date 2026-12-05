@@ -54,10 +54,10 @@ export function SelectionBar() {
     : "";
 
   return (
-    <div data-testid="selection-bar" className="fixed inset-x-0 bottom-40 z-30 bg-player px-3 py-2">
+    <div data-testid="selection-bar" className="floating rounded-2xl bg-player px-3 py-2">
       <div className="flex items-center justify-between gap-2">
         <p data-testid="selection-label" className="truncate text-sm">{label}</p>
-        <button type="button" className="text-sm text-muted" onClick={playback.clearSelection}>
+        <button type="button" className="chip min-h-9 px-3 text-sm text-muted" onClick={playback.clearSelection}>
           Clear
         </button>
       </div>
@@ -80,7 +80,7 @@ export function SelectionBar() {
               data-testid={`verse-translation-${id}`}
               aria-pressed={pressed === "mixed" ? "mixed" : pressed}
               aria-label={`${id} for the selected verses`}
-              className={`min-h-11 px-2 text-sm ${pressed === false ? "text-muted" : "text-accent"}`}
+              className={`min-h-11 px-3 text-sm ${pressed === false ? "chip text-muted" : "chip-accent"}`}
               onClick={() => playback.toggleVerseTranslation(id)}
             >
               {id}
@@ -90,11 +90,11 @@ export function SelectionBar() {
       </div>
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <div className="flex items-center gap-2" data-testid="repeat-control">
-          <button type="button" className="min-h-11 min-w-11 text-muted" onClick={() => playback.setPendingCount(playback.pendingCount - 1)} aria-label="Decrease repeats">
+          <button type="button" className="chip min-h-11 min-w-11 text-muted" onClick={() => playback.setPendingCount(playback.pendingCount - 1)} aria-label="Decrease repeats">
             −
           </button>
           <span data-testid="pending-count" className="w-8 text-center text-sm">{playback.pendingCount}</span>
-          <button type="button" className="min-h-11 min-w-11 text-muted" onClick={() => playback.setPendingCount(playback.pendingCount + 1)} aria-label="Increase repeats">
+          <button type="button" className="chip min-h-11 min-w-11 text-muted" onClick={() => playback.setPendingCount(playback.pendingCount + 1)} aria-label="Increase repeats">
             +
           </button>
         </div>
@@ -102,12 +102,12 @@ export function SelectionBar() {
           type="button"
           data-testid="set-repeats"
           disabled={!playback.repeatsApply}
-          className="min-h-11 px-1 text-sm text-accent disabled:text-muted"
+          className="chip min-h-11 px-3 text-sm text-accent disabled:text-muted"
           onClick={() => playback.setRepeats()}
         >
           Set repeats
         </button>
-        <button type="button" data-testid="set-loop" className="min-h-11 px-1 text-sm text-accent" onClick={playback.setAsLoop}>
+        <button type="button" data-testid="set-loop" className="chip-accent min-h-11 px-3 text-sm" onClick={playback.setAsLoop}>
           Set as loop
         </button>
       </div>

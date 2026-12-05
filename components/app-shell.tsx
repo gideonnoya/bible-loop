@@ -13,11 +13,15 @@ export function AppShell({ children }: { children: ReactNode }) {
     <PlaybackProvider>
       <div className="min-h-dvh bg-paper text-ink">
         {children}
-        <SelectionBar />
-        <PlayerBar />
-        <Suspense fallback={null}>
-          <TabBar />
-        </Suspense>
+        <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2 px-2">
+          <SelectionBar />
+          <PlayerBar />
+          <div className="-mx-2">
+            <Suspense fallback={null}>
+              <TabBar />
+            </Suspense>
+          </div>
+        </div>
         <SharePrompt />
         <Pickers />
         <ServiceWorker />

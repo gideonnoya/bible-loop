@@ -32,17 +32,17 @@ export function DiscoveryView() {
   }, []);
 
   return (
-    <main data-testid="discovery-page" className="px-4 pb-80 pt-8">
+    <main data-testid="discovery-page" className="px-4 pb-96 pt-8">
       <h1 className="font-serif text-4xl">Bible Loop</h1>
       <p className="mt-2 max-w-sm text-sm text-muted">Five loops with the most listening time. The first is the loop of the day.</p>
       {loops === null ? <p className="mt-8 text-sm text-muted">Loading loops.</p> : null}
       {loops?.length === 0 ? (
         <div className="mt-8">
           <p className="text-sm text-muted">No listening time yet.</p>
-          <a href="/listen" className="mt-3 inline-flex min-h-11 items-center text-accent">Open the Bible</a>
+          <a href="/listen" className="chip-accent mt-3 inline-flex min-h-11 items-center px-4">Open the Bible</a>
         </div>
       ) : null}
-      <ol className="mt-6 divide-y divide-line">
+      <ol className="mt-4">
         {loops?.map((loop, index) => (
           <li key={loop.key}>
             <SuggestionCard loop={loop} day={index === 0} onOpen={() => router.push("/listen")} />
@@ -68,7 +68,7 @@ function SuggestionCard({
       type="button"
       data-testid="suggestion"
       data-day={day ? "true" : "false"}
-      className="w-full px-1 py-3 text-left"
+      className="raised my-3 w-full rounded-2xl bg-player px-3 py-3 text-left"
       onClick={() => {
         playback.playConfiguration(loop.configuration);
         onOpen();

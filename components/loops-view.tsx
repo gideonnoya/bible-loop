@@ -89,9 +89,9 @@ export function LoopsView() {
   };
 
   return (
-    <main data-testid="loops-page" className="px-4 pb-80 pt-6">
+    <main data-testid="loops-page" className="px-4 pb-96 pt-6">
       <h1 className="text-2xl">Loops</h1>
-      <section className="mt-6">
+      <section className="raised mt-6 rounded-2xl bg-player p-4">
         <div className="flex items-end justify-between gap-3">
           <h2 className="text-lg">Finished</h2>
           <div className="flex gap-2">
@@ -100,10 +100,10 @@ export function LoopsView() {
           </div>
         </div>
         {finished.length === 0 ? <p className="mt-2 text-sm text-muted">A loop appears here after it plays through once.</p> : null}
-        <ul className="mt-2 divide-y divide-line">
+        <ul className="mt-3 space-y-2">
           {finished.map((row) => (
             <li key={row.key}>
-              <button type="button" data-testid="finished-row" className="flex w-full min-h-14 flex-col items-start py-2 text-left" onClick={() => setOpen(row)}>
+              <button type="button" data-testid="finished-row" className="tile flex w-full min-h-14 flex-col items-start bg-paper px-3 py-2 text-left" onClick={() => setOpen(row)}>
                 <span>{row.name}</span>
                 <span className="text-xs text-muted">Last finished {formatWhen(row.lastFinished)}</span>
               </button>
@@ -111,13 +111,13 @@ export function LoopsView() {
           ))}
         </ul>
       </section>
-      <section className="mt-8">
+      <section className="raised mt-8 rounded-2xl bg-player p-4">
         <h2 className="text-lg">Favourites</h2>
         {(loops?.favorites.length ?? 0) === 0 ? <p className="mt-2 text-sm text-muted">Finished favourites show up here.</p> : null}
-        <ul className="mt-2 divide-y divide-line">
+        <ul className="mt-3 space-y-2">
           {(loops?.favorites ?? []).map((row) => (
             <li key={row.key}>
-              <button type="button" data-testid="favorite-row" className="flex w-full min-h-14 flex-col items-start py-2 text-left" onClick={() => setOpen(row)}>
+              <button type="button" data-testid="favorite-row" className="tile flex w-full min-h-14 flex-col items-start bg-paper px-3 py-2 text-left" onClick={() => setOpen(row)}>
                 <span>{row.name}</span>
                 <span className="text-xs text-muted">{formatListeningTime(row.seconds)}</span>
               </button>
@@ -125,10 +125,10 @@ export function LoopsView() {
           ))}
         </ul>
       </section>
-      <section className="mt-8">
+      <section className="raised mt-8 rounded-2xl bg-player p-4">
         <h2 className="text-lg">Last listened</h2>
         {loops?.lastListened ? (
-          <button type="button" data-testid="last-listened" className="mt-2 flex w-full min-h-14 flex-col items-start py-2 text-left" onClick={() => setOpen(loops.lastListened)}>
+          <button type="button" data-testid="last-listened" className="tile mt-3 flex w-full min-h-14 flex-col items-start bg-paper px-3 py-2 text-left" onClick={() => setOpen(loops.lastListened)}>
             <span>{loops.lastListened.name}</span>
             <span className="text-xs text-muted">
               {loops.lastListened.finishes > 0 ? `Finished ${formatWhen(loops.lastListened.lastFinished)}` : "Not finished yet"}
@@ -141,7 +141,7 @@ export function LoopsView() {
       <Dialog.Root open={open !== null} onOpenChange={(next) => { if (!next) setOpen(null); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-[#211c16]/30" />
-          <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[min(24rem,calc(100%-1.5rem))] -translate-x-1/2 bg-paper p-4" aria-describedby={undefined}>
+          <Dialog.Content className="floating fixed left-1/2 top-24 z-50 w-[min(24rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-2xl bg-paper p-4" aria-describedby={undefined}>
             <Dialog.Title>{open?.name}</Dialog.Title>
             <div data-testid="loop-stats" className="mt-3 space-y-1 text-sm">
               <p>Listening time {formatListeningTime(detail?.seconds ?? open?.seconds ?? 0)}</p>
@@ -149,7 +149,7 @@ export function LoopsView() {
               <p>Last finished {formatWhen(detail?.lastFinished ?? open?.lastFinished ?? null)}</p>
               <p>Most heard verse {detail?.mostVerse ?? "—"}</p>
             </div>
-            <button type="button" data-testid="play-loop-again" className="mt-4 min-h-11 text-sm text-accent" onClick={() => open && play(open)}>
+            <button type="button" data-testid="play-loop-again" className="chip-accent mt-4 min-h-11 px-4 text-sm" onClick={() => open && play(open)}>
               Play again
             </button>
           </Dialog.Content>
@@ -162,11 +162,11 @@ export function LoopsView() {
 function OrderSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
     <Select.Root value={value} onValueChange={onChange}>
-      <Select.Trigger data-testid="finished-order" className="min-h-11 px-1 text-sm" aria-label="Order finished loops">
+      <Select.Trigger data-testid="finished-order" className="chip min-h-11 px-3 text-sm" aria-label="Order finished loops">
         <Select.Value />
       </Select.Trigger>
       <Select.Portal>
-        <Select.Content className="z-50 bg-paper p-1">
+        <Select.Content className="floating z-50 rounded-xl bg-paper p-1">
           <Select.Viewport>
             <Select.Item value="newest" className="min-h-11 px-3 py-2 text-sm outline-none data-[highlighted]:bg-line">
               <Select.ItemText>Newest</Select.ItemText>
@@ -184,11 +184,11 @@ function OrderSelect({ value, onChange }: { value: string; onChange: (value: str
 function FilterSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
     <Select.Root value={value} onValueChange={onChange}>
-      <Select.Trigger data-testid="finished-filter" className="min-h-11 px-1 text-sm" aria-label="Filter finished loops">
+      <Select.Trigger data-testid="finished-filter" className="chip min-h-11 px-3 text-sm" aria-label="Filter finished loops">
         <Select.Value />
       </Select.Trigger>
       <Select.Portal>
-        <Select.Content className="z-50 bg-paper p-1">
+        <Select.Content className="floating z-50 rounded-xl bg-paper p-1">
           <Select.Viewport>
             <Select.Item value="all" className="min-h-11 rounded px-3 py-2 text-sm outline-none data-[highlighted]:bg-line">
               <Select.ItemText>All</Select.ItemText>
