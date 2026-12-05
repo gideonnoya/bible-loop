@@ -14,7 +14,7 @@ export function TabBar() {
   return (
     <nav
       data-testid="tab-bar"
-      className="fixed inset-x-0 bottom-0 z-40 flex h-14 border-t border-line bg-player pb-[env(safe-area-inset-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-40 flex h-14 bg-player pb-[env(safe-area-inset-bottom)]"
     >
       {TABS.map((tab) => {
         const active = pathname === tab.href;

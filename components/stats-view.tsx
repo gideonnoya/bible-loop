@@ -14,11 +14,25 @@ export function StatsView() {
       <dl className="mt-6 space-y-4">
         <Stat testId="stat-time" label="Total listening time" value={formatListeningTime(stats?.totalSeconds ?? 0)} />
         <Stat testId="stat-verse" label="Most-listened verse" value={stats?.mostVerse ? `${stats.mostVerse.label} · ${stats.mostVerse.plays}` : "—"} />
-        <Stat testId="stat-chapter" label="Most-listened chapter" value={stats?.mostChapter ? `${stats.mostChapter.label} · ${stats.mostChapter.plays}` : "—"} />
-        <Stat testId="stat-book" label="Most-listened book" value={stats?.mostBook ? `${stats.mostBook.label} · ${stats.mostBook.plays}` : "—"} />
+        <Stat testId="stat-chapter" label="Most-listened chapter" value={stats?.mostChapter ? `${stats.mostChapter.label} · ${stats.mostChapter.plays} verses` : "—"} />
+        <Stat testId="stat-book" label="Most-listened book" value={stats?.mostBook ? `${stats.mostBook.label} · ${stats.mostBook.plays} verses` : "—"} />
         <Stat testId="stat-favorite" label="Favourite loop" value={stats?.favoriteLoop ? `${stats.favoriteLoop.name} · ${formatListeningTime(stats.favoriteLoop.seconds)}` : "—"} />
       </dl>
       <div className="mt-8 space-y-6">
+        <div>
+          <h2 className="text-lg">App color</h2>
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <label className="text-sm" htmlFor="app-color">Chrome</label>
+            <input
+              id="app-color"
+              data-testid="app-color"
+              type="color"
+              value={playback.appColor}
+              aria-label="App color"
+              onChange={(event) => playback.setAppColor(event.target.value)}
+            />
+          </div>
+        </div>
         <ColorEditor
           title="Verse colors"
           testPrefix="verse"

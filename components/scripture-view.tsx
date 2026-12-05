@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { bookName, verseKey, type VerseRef } from "@/lib/bible";
-import { exposureColor } from "@/lib/color";
+import { exposureColor, PAPER, verseJoin } from "@/lib/color";
 import { selectionVerseRefs } from "@/lib/configuration";
 import { usePlayback } from "./playback-provider";
 
@@ -68,7 +68,7 @@ export function ScriptureView() {
 
   return (
     <div data-testid="scripture" className="pb-80">
-      <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-line/80 bg-paper/95 px-4 py-3 backdrop-blur">
+      <header className="sticky top-0 z-20 flex items-center gap-3 bg-paper/95 px-4 py-3">
         <button type="button" data-testid="book-button" className="min-h-11 text-left text-base" onClick={playback.openBookPicker}>
           {bookName(playback.displayBook)}
         </button>
@@ -84,7 +84,7 @@ export function ScriptureView() {
         <button
           type="button"
           data-testid="select-chapters"
-          className="min-h-11 rounded border border-line px-3 text-sm"
+          className="min-h-11 px-1 text-sm text-muted"
           onClick={() => playback.openChapterPicker(playback.displayBook, "select")}
         >
           Select
@@ -105,7 +105,7 @@ export function ScriptureView() {
       ) : null}
       {failed ? <p className="px-4 py-8 text-sm text-muted">This chapter did not load.</p> : null}
       {!text && !failed ? <p className="px-4 py-8 text-sm text-muted">Loading the chapter.</p> : null}
-      <div>
+      <div className="flex flex-col">
         {text?.verses.map((verse, index) => {
           const ref: VerseRef = { book: playback.displayBook, chapter: playback.displayChapter, verse: verse.verse };
           const key = verseKey(ref);
@@ -122,10 +122,7 @@ export function ScriptureView() {
               data-selected={selected.has(key) ? "true" : "false"}
               data-lines={lines.length}
               className="w-full px-4 py-3 text-left"
-              style={{
-                background,
-                boxShadow: selected.has(key) ? "inset 0 0 0 2px #6d4c2f" : "inset 0 -1px 0 rgba(33,28,22,0.08)",
-              }}
+              style={{ background, boxShadow: "none", border: 0, marginBottom: "-1px" }}
               onClick={(event) => {
                 if (event.currentTarget.getAttribute("data-held") === "true") {
                   event.currentTarget.removeAttribute("data-held");
@@ -143,7 +140,7 @@ export function ScriptureView() {
               ) : (
                 lines.map((id, lineIndex) => (
                   <p key={id} data-testid={`line-${id}`} className={`text-left font-serif text-lg leading-relaxed ${playing && playback.playingTranslation === id ? "text-ink" : "text-ink/90"}`}>
-                    {lineIndex === 0 ? <span className="mr-2 align-baseline text-sm text-muted">{verse.verse}</span> : <span className="mr-2 inline-block w-6" />}
+                    {lineIndex === 0 ? <span className={`mr-2 align-baseline text-sm ${selected.has(key) ? "text-accent" : "text-muted"}`}>{verse.verse}</span> : <span className="mr-2 inline-block w-6" />}
                     <span className="mr-2 align-baseline text-[0.65rem] tracking-wide text-muted">{id}</span>
                     {verse.texts[id]}
                   </p>
@@ -174,9 +171,9 @@ function hold(event: React.PointerEvent, onHold: () => void) {
 }
 
 function blend(previous: string | null, own: string | null, next: string | null) {
-  const paper = "#f3eee4";
-  const top = previous ?? paper;
-  const mid = own ?? paper;
-  const bottom = next ?? paper;
-  return `linear-gradient(to bottom, ${top} 0%, ${mid} 16%, ${mid} 84%, ${bottom} 100%)`;
+  const mid = own ?? PAPER;
+  const top = verseJoin(own, previous);
+  const bottom = verseJoin(own, next);
+  if (top === mid && bottom === mid) return mid;
+  return `linear-gradient(to bottom, ${top} 0%, ${mid} 28%, ${mid} 72%, ${bottom} 100%)`;
 }

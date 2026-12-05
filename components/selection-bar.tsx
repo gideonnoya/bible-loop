@@ -54,7 +54,7 @@ export function SelectionBar() {
     : "";
 
   return (
-    <div data-testid="selection-bar" className="fixed inset-x-0 bottom-40 z-30 border-t border-line bg-player px-3 py-2 shadow-[0_-8px_24px_rgba(33,28,22,0.05)]">
+    <div data-testid="selection-bar" className="fixed inset-x-0 bottom-40 z-30 bg-player px-3 py-2">
       <div className="flex items-center justify-between gap-2">
         <p data-testid="selection-label" className="truncate text-sm">{label}</p>
         <button type="button" className="text-sm text-muted" onClick={playback.clearSelection}>
@@ -70,11 +70,11 @@ export function SelectionBar() {
       ) : null}
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <div className="flex items-center gap-2" data-testid="repeat-control">
-          <button type="button" className="min-h-11 min-w-11 rounded border border-line" onClick={() => playback.setPendingCount(playback.pendingCount - 1)} aria-label="Decrease repeats">
+          <button type="button" className="min-h-11 min-w-11 text-muted" onClick={() => playback.setPendingCount(playback.pendingCount - 1)} aria-label="Decrease repeats">
             −
           </button>
           <span data-testid="pending-count" className="w-8 text-center text-sm">{playback.pendingCount}</span>
-          <button type="button" className="min-h-11 min-w-11 rounded border border-line" onClick={() => playback.setPendingCount(playback.pendingCount + 1)} aria-label="Increase repeats">
+          <button type="button" className="min-h-11 min-w-11 text-muted" onClick={() => playback.setPendingCount(playback.pendingCount + 1)} aria-label="Increase repeats">
             +
           </button>
         </div>
@@ -82,12 +82,12 @@ export function SelectionBar() {
           type="button"
           data-testid="set-repeats"
           disabled={!playback.repeatsApply}
-          className="min-h-11 rounded border border-accent px-3 text-sm text-accent disabled:border-line disabled:text-muted"
+          className="min-h-11 px-1 text-sm text-accent disabled:text-muted"
           onClick={() => playback.setRepeats()}
         >
           Set repeats
         </button>
-        <button type="button" data-testid="set-loop" className="min-h-11 rounded bg-accent px-3 text-sm text-white" onClick={playback.setAsLoop}>
+        <button type="button" data-testid="set-loop" className="min-h-11 px-1 text-sm text-accent" onClick={playback.setAsLoop}>
           Set as loop
         </button>
       </div>

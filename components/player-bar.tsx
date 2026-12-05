@@ -9,7 +9,7 @@ import { encodeLoop } from "@/lib/configuration";
 import { formatSpeed } from "@/lib/format";
 import { bindPlayerProgress, usePlayback } from "./playback-provider";
 
-const menuItem = "flex min-h-11 cursor-pointer items-center rounded px-3 text-sm outline-none data-[highlighted]:bg-line";
+const menuItem = "flex min-h-11 cursor-pointer items-center px-3 text-sm outline-none data-[highlighted]:bg-line";
 
 export function PlayerBar() {
   const playback = usePlayback();
@@ -33,7 +33,7 @@ export function PlayerBar() {
     : null;
 
   return (
-    <div data-testid="player" className="fixed inset-x-0 bottom-14 z-30 border-t border-line bg-player">
+    <div data-testid="player" className="fixed inset-x-0 bottom-14 z-30 bg-player">
       <div className="h-0.5 overflow-hidden bg-line">
         <div ref={bindPlayerProgress} data-testid="player-progress" className="h-full origin-left bg-accent" style={{ transform: "scaleX(0)" }} />
       </div>
@@ -57,7 +57,7 @@ export function PlayerBar() {
               type="button"
               data-testid="play-pause"
               onClick={playback.togglePlay}
-              className="min-h-11 min-w-16 rounded-full bg-accent px-3 text-sm text-white"
+              className="min-h-11 min-w-16 px-1 text-sm text-accent"
             >
               {playback.playing ? "Pause" : "Play"}
             </button>
@@ -84,7 +84,7 @@ function SpeedMenu() {
         {formatSpeed(speed)}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content side="top" align="end" className="z-50 min-w-24 rounded-lg border border-line bg-player p-1 shadow-lg">
+        <DropdownMenu.Content side="top" align="end" className="z-50 min-w-24 bg-paper p-1">
           {SPEEDS.map((item) => (
             <DropdownMenu.Item key={item} className={menuItem} data-testid={`speed-${item}`} onSelect={() => setSpeed(item)}>
               {formatSpeed(item)}
@@ -104,7 +104,7 @@ function SleepMenu({ minutesLeft }: { minutesLeft: number | null }) {
         {minutesLeft ? `${minutesLeft}m` : sleepUntil ? "On" : "Sleep"}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content side="top" align="end" className="z-50 min-w-28 rounded-lg border border-line bg-player p-1 shadow-lg">
+        <DropdownMenu.Content side="top" align="end" className="z-50 min-w-28 bg-paper p-1">
           {SLEEP_MINUTES.map((minutes) => (
             <DropdownMenu.Item key={minutes} className={menuItem} data-testid={`sleep-${minutes}`} onSelect={() => setSleepMinutes(minutes)}>
               {minutes} min
@@ -143,7 +143,7 @@ function TranslationsMenu() {
         Texts
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content side="top" align="end" className="z-50 w-56 rounded-lg border border-line bg-player p-3 shadow-lg">
+        <Popover.Content side="top" align="end" className="z-50 w-56 bg-paper p-3">
           <p className="mb-2 text-xs text-muted">Order used for reading and playback</p>
           <ul className="space-y-1">
             {configuration.translations.map((id, index) => (
@@ -170,7 +170,7 @@ function TranslationsMenu() {
                   data-testid={`translation-toggle-${id}`}
                   aria-pressed={on}
                   onClick={() => toggle(id)}
-                  className={`min-h-9 flex-1 rounded border text-xs ${on ? "border-accent text-accent" : "border-line text-muted"}`}
+                  className={`min-h-9 flex-1 text-xs ${on ? "text-accent" : "text-muted"}`}
                 >
                   {id}
                 </button>
@@ -240,13 +240,13 @@ function SaveForm({ onClose }: { onClose: () => void }) {
         onChange={(event) => setName(event.target.value)}
         placeholder="Name this loop"
         aria-label="Loop name"
-        className="min-h-11 flex-1 rounded border border-line bg-paper px-3 text-sm"
+        className="min-h-11 flex-1 bg-paper px-1 text-sm"
       />
       <label className="flex min-h-11 items-center gap-2 text-sm">
         <input data-testid="save-favorite" type="checkbox" checked={favorite} onChange={(event) => setFavorite(event.target.checked)} />
         Favourite
       </label>
-      <button type="submit" data-testid="save-submit" className="min-h-11 rounded bg-accent px-3 text-sm text-white">
+      <button type="submit" data-testid="save-submit" className="min-h-11 px-2 text-sm text-accent">
         Save
       </button>
       <button type="button" className="min-h-11 px-2 text-sm text-muted" onClick={onClose}>
@@ -268,10 +268,10 @@ function OfflineNotice() {
     <div data-testid="offline-message" className="space-y-2 px-3 py-3 text-sm">
       <p>{message}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" data-testid="offline-download-chapter" className="min-h-11 rounded border border-accent px-3 text-accent" onClick={() => downloadChapter(offline.book, offline.chapter)}>
+        <button type="button" data-testid="offline-download-chapter" className="min-h-11 px-1 text-sm text-accent" onClick={() => downloadChapter(offline.book, offline.chapter)}>
           Download {name} {offline.chapter}
         </button>
-        <button type="button" data-testid="offline-download-book" className="min-h-11 rounded bg-accent px-3 text-white" onClick={() => downloadBook(offline.book)}>
+        <button type="button" data-testid="offline-download-book" className="min-h-11 px-1 text-sm text-accent" onClick={() => downloadBook(offline.book)}>
           Download {name}
         </button>
       </div>

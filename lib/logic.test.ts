@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { exposureColor, mixColor } from "./color";
+import { exposureColor, mixColor, verseJoin } from "./color";
 import {
   configurationKey,
   decodeLoop,
@@ -83,4 +83,14 @@ test("zero listening time has no color and the most-listened unit is the ending 
   assert.equal(first, mixColor(scale.start, scale.end, 0));
   assert.equal(most, mixColor(scale.start, scale.end, 1));
   assert.notEqual(first, most);
+});
+
+test("a verse edge meets its neighbor at their blend", () => {
+  const green = "rgba(31, 92, 56, 1.000)";
+  const gold = "rgba(138, 75, 18, 1.000)";
+  const join = verseJoin(green, gold);
+  assert.equal(verseJoin(gold, green), join);
+  assert.notEqual(join, green);
+  assert.notEqual(join, gold);
+  assert.equal(verseJoin(green, null).includes("31, 92, 56"), false);
 });

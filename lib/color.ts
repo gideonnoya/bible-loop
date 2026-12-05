@@ -34,6 +34,47 @@ export function parseHex(hex: string) {
   };
 }
 
+export const PAPER = "#f3eee4";
+
+type Rgba = { r: number; g: number; b: number; a: number };
+
+export function parseCssColor(value: string): Rgba | null {
+  const hex = parseHex(value);
+  if (hex) return { ...hex, a: 1 };
+  const match = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(value);
+  if (!match) return null;
+  return {
+    r: Number(match[1]),
+    g: Number(match[2]),
+    b: Number(match[3]),
+    a: match[4] === undefined ? 1 : Number(match[4]),
+  };
+}
+
+export function mixCss(from: string, to: string, t: number) {
+  const start = parseCssColor(from) ?? { r: 243, g: 238, b: 228, a: 1 };
+  const end = parseCssColor(to) ?? { r: 243, g: 238, b: 228, a: 1 };
+  const amount = Math.min(1, Math.max(0, t));
+  const channel = (left: number, right: number) => Math.round(left + (right - left) * amount);
+  const alpha = start.a + (end.a - start.a) * amount;
+  return `rgba(${channel(start.r, end.r)}, ${channel(start.g, end.g)}, ${channel(start.b, end.b)}, ${alpha.toFixed(3)})`;
+}
+
+export function verseJoin(own: string | null, neighbor: string | null) {
+  return mixCss(own ?? PAPER, neighbor ?? PAPER, 0.5);
+}
+
+export const DEFAULT_APP_COLOR = "#6d4c2f";
+
+export function applyAppColor(hex: string) {
+  if (typeof document === "undefined") return;
+  const color = parseHex(hex) ? hex : DEFAULT_APP_COLOR;
+  const root = document.documentElement;
+  root.style.setProperty("--accent", color);
+  root.style.setProperty("--player", mixCss("#fffcf8", color, 0.07));
+  root.style.setProperty("--line", mixCss(PAPER, color, 0.2));
+}
+
 export function mixColor(start: ColorStop, end: ColorStop, t: number) {
   const from = parseHex(start.hex) ?? { r: 231, g: 194, b: 122 };
   const to = parseHex(end.hex) ?? { r: 138, g: 75, b: 18 };

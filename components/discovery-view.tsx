@@ -68,7 +68,7 @@ function SuggestionCard({
       type="button"
       data-testid="suggestion"
       data-day={day ? "true" : "false"}
-      className="w-full rounded-xl border border-line px-4 py-4 text-left"
+      className="w-full px-1 py-3 text-left"
       onClick={() => {
         playback.playConfiguration(loop.configuration);
         onOpen();

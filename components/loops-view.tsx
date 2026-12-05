@@ -141,7 +141,7 @@ export function LoopsView() {
       <Dialog.Root open={open !== null} onOpenChange={(next) => { if (!next) setOpen(null); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-[#211c16]/30" />
-          <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[min(24rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-xl border border-line bg-paper p-4" aria-describedby={undefined}>
+          <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[min(24rem,calc(100%-1.5rem))] -translate-x-1/2 bg-paper p-4" aria-describedby={undefined}>
             <Dialog.Title>{open?.name}</Dialog.Title>
             <div data-testid="loop-stats" className="mt-3 space-y-1 text-sm">
               <p>Listening time {formatListeningTime(detail?.seconds ?? open?.seconds ?? 0)}</p>
@@ -149,7 +149,7 @@ export function LoopsView() {
               <p>Last finished {formatWhen(detail?.lastFinished ?? open?.lastFinished ?? null)}</p>
               <p>Most heard verse {detail?.mostVerse ?? "—"}</p>
             </div>
-            <button type="button" data-testid="play-loop-again" className="mt-4 min-h-11 rounded bg-accent px-3 text-sm text-white" onClick={() => open && play(open)}>
+            <button type="button" data-testid="play-loop-again" className="mt-4 min-h-11 text-sm text-accent" onClick={() => open && play(open)}>
               Play again
             </button>
           </Dialog.Content>
@@ -162,16 +162,16 @@ export function LoopsView() {
 function OrderSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
     <Select.Root value={value} onValueChange={onChange}>
-      <Select.Trigger data-testid="finished-order" className="min-h-11 rounded border border-line px-2 text-sm" aria-label="Order finished loops">
+      <Select.Trigger data-testid="finished-order" className="min-h-11 px-1 text-sm" aria-label="Order finished loops">
         <Select.Value />
       </Select.Trigger>
       <Select.Portal>
-        <Select.Content className="z-50 rounded-lg border border-line bg-paper p-1">
+        <Select.Content className="z-50 bg-paper p-1">
           <Select.Viewport>
-            <Select.Item value="newest" className="min-h-11 rounded px-3 py-2 text-sm outline-none data-[highlighted]:bg-line">
+            <Select.Item value="newest" className="min-h-11 px-3 py-2 text-sm outline-none data-[highlighted]:bg-line">
               <Select.ItemText>Newest</Select.ItemText>
             </Select.Item>
-            <Select.Item value="oldest" className="min-h-11 rounded px-3 py-2 text-sm outline-none data-[highlighted]:bg-line">
+            <Select.Item value="oldest" className="min-h-11 px-3 py-2 text-sm outline-none data-[highlighted]:bg-line">
               <Select.ItemText>Oldest</Select.ItemText>
             </Select.Item>
           </Select.Viewport>
@@ -184,11 +184,11 @@ function OrderSelect({ value, onChange }: { value: string; onChange: (value: str
 function FilterSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
     <Select.Root value={value} onValueChange={onChange}>
-      <Select.Trigger data-testid="finished-filter" className="min-h-11 rounded border border-line px-2 text-sm" aria-label="Filter finished loops">
+      <Select.Trigger data-testid="finished-filter" className="min-h-11 px-1 text-sm" aria-label="Filter finished loops">
         <Select.Value />
       </Select.Trigger>
       <Select.Portal>
-        <Select.Content className="z-50 rounded-lg border border-line bg-paper p-1">
+        <Select.Content className="z-50 bg-paper p-1">
           <Select.Viewport>
             <Select.Item value="all" className="min-h-11 rounded px-3 py-2 text-sm outline-none data-[highlighted]:bg-line">
               <Select.ItemText>All</Select.ItemText>
