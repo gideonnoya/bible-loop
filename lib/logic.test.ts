@@ -12,7 +12,7 @@ import {
   translationsForVerse,
 } from "./configuration";
 import { resumeCursor, stepCursor } from "./playback-logic";
-import { chapterVerseNumbers } from "./timings";
+import { chapterTiming, chapterVerseNumbers, verseWindow } from "./timings";
 
 test("verse range and chapter range flatten in order", () => {
   const luke = flattenRange({
@@ -35,6 +35,20 @@ test("timestamp verse numbers include gaps and the extra Dutch verse", () => {
   assert.equal(chapterVerseNumbers("MAT", 17).includes(21), true);
   assert.equal(chapterVerseNumbers("JHN", 1).includes(52), true);
   assert.equal(chapterVerseNumbers("JHN", 1).length, 52);
+});
+
+test("a verse ends a fifth of a second before the next verse starts", () => {
+  const timing = chapterTiming("ESV", "LUK", 1);
+  assert.ok(timing);
+  const first = verseWindow("ESV", { book: "LUK", chapter: 1, verse: 1 });
+  const nextStart = timing.verses.find(([verse]) => verse === 2)?.[1];
+  assert.ok(first);
+  assert.ok(nextStart);
+  assert.equal(first.end, nextStart - 0.2);
+  const lastNumber = timing.verses.at(-1)?.[0];
+  assert.ok(lastNumber);
+  const last = verseWindow("ESV", { book: "LUK", chapter: 1, verse: lastNumber });
+  assert.equal(last?.end, timing.duration);
 });
 
 test("a count plays every translation that many times before the next verse", () => {

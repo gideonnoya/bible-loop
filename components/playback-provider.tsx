@@ -53,7 +53,7 @@ import {
 } from "@/lib/configuration";
 import type { PlaybackEventInput } from "@/lib/events";
 import { currentVerse, resolvePlayable, resumeCursor, stepCursor } from "@/lib/playback-logic";
-import { chapterTiming, chapterVerseRefs } from "@/lib/timings";
+import { chapterTiming, chapterVerseRefs, verseWindow } from "@/lib/timings";
 
 export type Exposure = { plays: number; seconds: number };
 
@@ -420,13 +420,11 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     const verse = verses[state.cursor.verseIndex];
     const translation = verse ? translationsForVerse(configuration, verse)[state.cursor.translationIndex] : undefined;
     if (!verse || !translation) return;
+    const window = verseWindow(translation, verse);
+    if (!window) return;
+    const { start, end } = window;
     const timing = chapterTiming(translation, verse.book, verse.chapter);
-    const window = timing?.verses.find(([number]) => number === verse.verse);
-    if (!timing || !window) return;
-    const start = window[1];
-    let end = timing.verses[timing.verses.findIndex(([number]) => number === verse.verse) + 1]?.[1] ?? timing.duration;
-    if (!(end > start + 0.2)) end = Math.min(timing.duration, start + 1.2);
-    if (!(end > start + 0.05)) end = start + 0.6;
+    if (!timing) return;
     const fileset = TRANSLATIONS[translation].fileset;
 
     const run = async () => {
