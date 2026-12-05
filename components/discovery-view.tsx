@@ -42,7 +42,7 @@ export function DiscoveryView() {
           <a href="/listen" className="mt-3 inline-flex min-h-11 items-center text-accent">Open the Bible</a>
         </div>
       ) : null}
-      <ol className="mt-6 space-y-3">
+      <ol className="mt-6 divide-y divide-line">
         {loops?.map((loop, index) => (
           <li key={loop.key}>
             <SuggestionCard loop={loop} day={index === 0} onOpen={() => router.push("/listen")} />

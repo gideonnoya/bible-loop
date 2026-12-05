@@ -86,15 +86,120 @@ export function verseJoin(own: string | null, neighbor: string | null) {
   return leftLum > rightLum ? left : right;
 }
 
+export const INK = "#211c16";
+export const LIGHT_INK = "#fffcf8";
 export const DEFAULT_APP_COLOR = "#6d4c2f";
+
+function linearChannel(value: number) {
+  const channel = value / 255;
+  return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+}
+
+function relativeLuminance(color: string) {
+  const parsed = parseCssColor(compositeOnPaper(color));
+  if (!parsed) return 0;
+  return 0.2126 * linearChannel(parsed.r) + 0.7152 * linearChannel(parsed.g) + 0.0722 * linearChannel(parsed.b);
+}
+
+export function contrastRatio(foreground: string, background: string) {
+  const lighter = Math.max(relativeLuminance(foreground), relativeLuminance(background));
+  const darker = Math.min(relativeLuminance(foreground), relativeLuminance(background));
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function atLeastContrast(color: string, toward: string, background: string) {
+  if (contrastRatio(color, background) >= 4.5) return color;
+  for (let amount = 0.12; amount <= 1; amount += 0.04) {
+    const mixed = mixCss(color, toward, amount);
+    if (contrastRatio(mixed, background) >= 4.5) return mixed;
+  }
+  return toward;
+}
+
+export function readableOn(background: string | null) {
+  const surface = compositeOnPaper(background);
+  const dark = atLeastContrast(INK, "#000000", surface);
+  const light = atLeastContrast(LIGHT_INK, "#ffffff", surface);
+  const ink = contrastRatio(dark, surface) >= contrastRatio(light, surface) ? dark : light;
+  let muted = ink;
+  for (let amount = 0.62; amount <= 1; amount += 0.04) {
+    const mixed = mixCss(surface, ink, amount);
+    if (contrastRatio(mixed, surface) >= 4.5) {
+      muted = mixed;
+      break;
+    }
+  }
+  return { ink, muted };
+}
+
+function rgbToHsl(r: number, g: number, b: number) {
+  const red = r / 255;
+  const green = g / 255;
+  const blue = b / 255;
+  const max = Math.max(red, green, blue);
+  const min = Math.min(red, green, blue);
+  const lightness = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l: lightness };
+  const delta = max - min;
+  const saturation = lightness > 0.5 ? delta / (2 - max - min) : delta / (max + min);
+  const hue = max === red
+    ? (green - blue) / delta + (green < blue ? 6 : 0)
+    : max === green
+      ? (blue - red) / delta + 2
+      : (red - green) / delta + 4;
+  return { h: hue / 6, s: saturation, l: lightness };
+}
+
+function hslToHex(h: number, s: number, l: number) {
+  const hue = ((h % 1) + 1) % 1;
+  if (s === 0) {
+    const gray = Math.round(l * 255);
+    return `#${[gray, gray, gray].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const channel = (amount: number) => {
+    const t = ((amount % 1) + 1) % 1;
+    const value = t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
+    return Math.round(value * 255);
+  };
+  return `#${[channel(hue + 1 / 3), channel(hue), channel(hue - 1 / 3)].map((item) => item.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Shift a chosen color until it can be read on every surface, keeping its hue. */
+export function readableAccent(color: string, surfaces: string[]) {
+  const start = parseHex(color) ? color : DEFAULT_APP_COLOR;
+  const score = (candidate: string) => Math.min(...surfaces.map((surface) => contrastRatio(candidate, surface)));
+  if (score(start) >= 4.5) return start;
+  const rgb = parseHex(start) ?? { r: 109, g: 76, b: 47 };
+  const hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
+  let best = start;
+  let bestScore = score(start);
+  for (const direction of [-1, 1]) {
+    for (let step = 1; step <= 48; step += 1) {
+      const next = hslToHex(hsl.h, hsl.s, Math.min(1, Math.max(0, hsl.l + direction * step * 0.02)));
+      const nextScore = score(next);
+      if (nextScore > bestScore) {
+        best = next;
+        bestScore = nextScore;
+      }
+      if (nextScore >= 4.5) return next;
+    }
+  }
+  return best;
+}
 
 export function applyAppColor(hex: string) {
   if (typeof document === "undefined") return;
   const color = parseHex(hex) ? hex : DEFAULT_APP_COLOR;
+  const accent = readableAccent(color, [PAPER]);
   const root = document.documentElement;
-  root.style.setProperty("--accent", color);
-  root.style.setProperty("--player", mixCss("#fffcf8", color, 0.07));
-  root.style.setProperty("--line", mixCss(PAPER, color, 0.2));
+  root.style.setProperty("--accent", accent);
+  root.style.setProperty("--on-accent", readableOn(accent).ink);
+  root.style.setProperty("--player", mixCss("#fffcf8", accent, 0.14));
+  root.style.setProperty("--line", mixCss(PAPER, accent, 0.38));
+  const muted = readableOn(PAPER).muted;
+  if (contrastRatio(muted, PAPER) >= 4.5) root.style.setProperty("--muted", muted);
 }
 
 export function mixColor(start: ColorStop, end: ColorStop, t: number) {

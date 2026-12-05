@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compositeOnPaper, exposureColor, mixColor, verseJoin } from "./color";
+import { compositeOnPaper, contrastRatio, exposureColor, mixColor, readableAccent, readableOn, verseJoin } from "./color";
 import {
   configurationKey,
   decodeLoop,
@@ -123,4 +123,17 @@ test("a verse edge meets its neighbor at their blend", () => {
   const painted = compositeOnPaper(translucent);
   assert.equal(painted.startsWith("rgb("), true);
   assert.equal(painted.includes("0.725"), false);
+});
+
+test("text stays readable on pale, dark, and changed colors", () => {
+  for (const background of ["#f3eee4", "#e7c27a", "#8a4b12", "#1f5c38", "#1d4e89", "rgba(18, 140, 55, 1)", "rgba(208, 234, 180, 1)", "#ffffff", "#000000"]) {
+    const tone = readableOn(background);
+    assert.ok(contrastRatio(tone.ink, background) >= 4.5, background);
+    assert.ok(contrastRatio(tone.muted, background) >= 4.5, `${background} muted`);
+  }
+  const pale = readableAccent("#f6e7a8", ["#f3eee4"]);
+  assert.ok(contrastRatio(pale, "#f3eee4") >= 4.5);
+  assert.notEqual(pale.toLowerCase(), "#f6e7a8");
+  const kept = readableAccent("#6d4c2f", ["#f3eee4"]);
+  assert.equal(kept.toLowerCase(), "#6d4c2f");
 });

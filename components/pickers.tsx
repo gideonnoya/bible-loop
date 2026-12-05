@@ -2,7 +2,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { BOOKS, bookName, chapterKey } from "@/lib/bible";
-import { exposureColor } from "@/lib/color";
+import { exposureColor, readableOn } from "@/lib/color";
 import { usePlayback } from "./playback-provider";
 
 export function Pickers() {
@@ -30,13 +30,14 @@ function BookGrid() {
         {BOOKS.map((book) => {
           const exposure = playback.stats?.books[book.code];
           const color = exposureColor(exposure?.seconds ?? 0, exposure?.plays ?? 0, playback.stats?.maxPlays.book ?? 0, playback.colors.book);
+          const tone = readableOn(color);
           return (
             <div key={book.code} className="relative">
               <button
                 type="button"
                 data-testid={`book-${book.code}`}
                 className="min-h-11 w-full px-1 py-2 text-left"
-                style={{ background: color ?? "transparent" }}
+                style={{ background: color ?? "transparent", color: color ? tone.ink : undefined }}
                 onClick={() => playback.browseChapter(book.code, 1)}
                 onPointerDown={(event) => armHold(event, () => playback.holdBook(book.code))}
                 onContextMenu={(event) => event.preventDefault()}
@@ -46,7 +47,8 @@ function BookGrid() {
               <button
                 type="button"
                 data-testid={`download-book-${book.code}`}
-                className="absolute right-0 top-1 min-h-9 px-1 text-xs text-accent"
+                className="absolute right-0 top-1 min-h-9 px-1 text-xs"
+                style={{ color: color ? tone.muted : undefined }}
                 onClick={() => playback.downloadBook(book.code)}
               >
                 Download
@@ -70,6 +72,7 @@ function ChapterGrid({ book, mode }: { book: string; mode: "browse" | "select" }
         {Array.from({ length: meta?.chapters ?? 0 }, (_, index) => index + 1).map((chapter) => {
           const exposure = playback.stats?.chapters[chapterKey(book, chapter)];
           const color = exposureColor(exposure?.seconds ?? 0, exposure?.plays ?? 0, playback.stats?.maxPlays.chapter ?? 0, playback.colors.chapter);
+          const tone = readableOn(color);
           const on = selected.includes(chapter);
           return (
             <button
@@ -77,8 +80,8 @@ function ChapterGrid({ book, mode }: { book: string; mode: "browse" | "select" }
               type="button"
               data-testid={`chapter-${chapter}`}
               data-selected={on ? "true" : "false"}
-              className={`flex h-8 w-8 items-center justify-center text-sm ${on ? "font-semibold text-accent" : ""}`}
-              style={{ background: color ?? "transparent" }}
+              className={`flex h-8 w-8 items-center justify-center text-sm ${on ? "font-semibold underline" : ""}`}
+              style={{ background: color ?? "transparent", color: color ? tone.ink : undefined }}
               onClick={() => {
                 if (mode === "select") playback.toggleChapter(book, chapter);
                 else playback.browseChapter(book, chapter);

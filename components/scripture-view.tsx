@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { bookName, verseKey, type VerseRef } from "@/lib/bible";
-import { compositeOnPaper, exposureColor, verseJoin } from "@/lib/color";
+import { compositeOnPaper, exposureColor, readableOn, verseJoin } from "@/lib/color";
 import { selectionVerseRefs, translationsForVerse } from "@/lib/configuration";
 import { usePlayback } from "./playback-provider";
 
@@ -68,7 +68,7 @@ export function ScriptureView() {
 
   return (
     <div data-testid="scripture" className="pb-80">
-      <header className="sticky top-0 z-20 flex items-center gap-3 bg-paper/95 px-4 py-3">
+      <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-paper px-4 py-3 shadow-[0_10px_18px_-16px_rgba(33,28,22,0.7)]">
         <button type="button" data-testid="book-button" className="min-h-11 text-left text-base" onClick={playback.openBookPicker}>
           {bookName(playback.displayBook)}
         </button>
@@ -112,6 +112,7 @@ export function ScriptureView() {
           const lines = translationsForVerse(playback.configuration, ref).filter((id) => verse.texts[id]);
           const own = colors[index];
           const background = blend(colors[index - 1] ?? null, own, colors[index + 1] ?? null);
+          const tone = readableOn(own);
           const playing = key === playingKey;
           return (
             <article
@@ -122,7 +123,7 @@ export function ScriptureView() {
               data-selected={selected.has(key) ? "true" : "false"}
               data-lines={lines.length}
               className="w-full px-4 py-3 text-left"
-              style={{ background, boxShadow: "none", border: 0, marginBottom: "-1px" }}
+              style={{ background, color: tone.ink, ["--verse-muted" as string]: tone.muted, boxShadow: "none", border: 0, marginBottom: "-1px" }}
               onClick={(event) => {
                 if (event.currentTarget.getAttribute("data-held") === "true") {
                   event.currentTarget.removeAttribute("data-held");
@@ -135,13 +136,13 @@ export function ScriptureView() {
             >
               {lines.length === 0 ? (
                 <p className="font-serif text-lg">
-                  <span className="mr-2 text-sm text-muted">{verse.verse}</span>
+                  <span className="mr-2 text-sm text-[var(--verse-muted)]">{verse.verse}</span>
                 </p>
               ) : (
                 lines.map((id, lineIndex) => (
-                  <p key={id} data-testid={`line-${id}`} className={`text-left font-serif text-lg leading-relaxed ${playing && playback.playingTranslation === id ? "text-ink" : "text-ink/90"}`}>
-                    {lineIndex === 0 ? <span className={`mr-2 align-baseline text-sm ${selected.has(key) ? "text-accent" : "text-muted"}`}>{verse.verse}</span> : <span className="mr-2 inline-block w-6" />}
-                    <span className="mr-2 align-baseline text-[0.65rem] tracking-wide text-muted">{id}</span>
+                  <p key={id} data-testid={`line-${id}`} className={`text-left font-serif text-lg leading-relaxed ${playing && playback.playingTranslation === id ? "font-medium" : ""}`}>
+                    {lineIndex === 0 ? <span className={`mr-2 align-baseline text-sm text-[var(--verse-muted)] ${selected.has(key) ? "font-semibold underline" : ""}`}>{verse.verse}</span> : <span className="mr-2 inline-block w-6" />}
+                    <span className="mr-2 align-baseline text-[0.65rem] tracking-wide text-[var(--verse-muted)]">{id}</span>
                     {verse.texts[id]}
                   </p>
                 ))

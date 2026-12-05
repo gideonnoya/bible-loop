@@ -6,6 +6,7 @@
   --muted: #6f675d;
   --line: #e3d9c8;
   --accent: #6d4c2f;
+  --on-accent: #fffcf8;
   --player: #fbf7f0;
 }
 
@@ -15,6 +16,7 @@
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
   --color-player: var(--player);
   --font-sans: var(--font-geist-sans);
   --font-serif: var(--font-serif);

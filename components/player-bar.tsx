@@ -33,7 +33,7 @@ export function PlayerBar() {
     : null;
 
   return (
-    <div data-testid="player" className="fixed inset-x-0 bottom-14 z-30 bg-player">
+    <div data-testid="player" className="fixed inset-x-0 bottom-14 z-30 border-t border-line bg-player shadow-[0_-10px_18px_-16px_rgba(33,28,22,0.65)]">
       <div className="h-0.5 overflow-hidden bg-line">
         <div ref={bindPlayerProgress} data-testid="player-progress" className="h-full origin-left bg-accent" style={{ transform: "scaleX(0)" }} />
       </div>
@@ -57,7 +57,7 @@ export function PlayerBar() {
               type="button"
               data-testid="play-pause"
               onClick={playback.togglePlay}
-              className="min-h-11 min-w-16 px-1 text-sm text-accent"
+              className="min-h-11 min-w-16 rounded-full bg-accent px-3 text-sm font-medium text-on-accent"
             >
               {playback.playing ? "Pause" : "Play"}
             </button>
