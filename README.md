@@ -1,5 +1,16 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Audio storage
+
+Netlify reserves environment variable names that start with `AWS_`. The app reads these names instead:
+
+- `MY_AWS_REGION` (was `AWS_REGION`)
+- `MY_AWS_ENDPOINT_URL_S3` (was `AWS_ENDPOINT_URL_S3`)
+- `MY_AWS_ACCESS_KEY_ID` (was `AWS_ACCESS_KEY_ID`)
+- `MY_AWS_SECRET_ACCESS_KEY` (was `AWS_SECRET_ACCESS_KEY`)
+
+Copy `.env.example` and fill in the same values under the new names. Do not commit those values.
+
 ## Getting Started
 
 First, run the development server:
