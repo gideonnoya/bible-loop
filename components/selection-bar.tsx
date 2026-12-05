@@ -1,0 +1,98 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { formatWhen } from "@/lib/format";
+import { loopLabel } from "@/lib/configuration";
+import { selectionVerseRefs } from "@/lib/configuration";
+import { usePlayback } from "./playback-provider";
+
+export function SelectionBar() {
+  const playback = usePlayback();
+  const selection = playback.selection;
+  const [exposure, setExposure] = useState<{ key: string; plays: number; byTranslation: Record<string, { plays: number }>; lastPlayedAt: string | null } | null>(null);
+
+  const single = selection && selection.kind === "verses" && (!selection.end || (selection.anchor.book === selection.end.book && selection.anchor.chapter === selection.end.chapter && selection.anchor.verse === selection.end.verse))
+    ? selection.anchor
+    : null;
+
+  const singleKey = single ? `${single.book}.${single.chapter}.${single.verse}` : "";
+  const shown = exposure && exposure.key === singleKey ? exposure : null;
+  useEffect(() => {
+    if (!single || !playback.anonId) return;
+    let cancelled = false;
+    const key = `${single.book}.${single.chapter}.${single.verse}`;
+    fetch(`/api/exposure?anonId=${playback.anonId}&book=${single.book}&chapter=${single.chapter}&verse=${single.verse}`)
+      .then((response) => response.json())
+      .then((payload) => {
+        if (!cancelled) setExposure({ key, ...payload });
+      })
+      .catch(() => {
+        if (!cancelled) setExposure({ key, plays: 0, byTranslation: {}, lastPlayedAt: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [playback.anonId, single]);
+
+  if (!selection) return null;
+  const label = selection.kind === "chapters"
+    ? loopLabel({
+        range: { kind: "chapters", book: selection.book, chapters: selection.chapters },
+        translations: playback.configuration.translations,
+        counts: {},
+      })
+    : loopLabel({
+        range: { kind: "verses", start: selection.anchor, end: selection.end ?? selection.anchor },
+        translations: playback.configuration.translations,
+        counts: {},
+      });
+  const heard = shown
+    ? Object.entries(shown.byTranslation)
+        .filter(([, item]) => item.plays > 0)
+        .map(([id, item]) => `${id} ${item.plays}`)
+        .join(", ")
+    : "";
+
+  return (
+    <div data-testid="selection-bar" className="fixed inset-x-0 bottom-40 z-30 border-t border-line bg-player px-3 py-2 shadow-[0_-8px_24px_rgba(33,28,22,0.05)]">
+      <div className="flex items-center justify-between gap-2">
+        <p data-testid="selection-label" className="truncate text-sm">{label}</p>
+        <button type="button" className="text-sm text-muted" onClick={playback.clearSelection}>
+          Clear
+        </button>
+      </div>
+      {single ? (
+        <p data-testid="verse-exposure" className="py-1 text-xs text-muted">
+          {shown
+            ? `Heard ${shown.plays} times${heard ? ` · ${heard}` : ""} · ${formatWhen(shown.lastPlayedAt)}`
+            : "Loading how often this verse was heard."}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <div className="flex items-center gap-2" data-testid="repeat-control">
+          <button type="button" className="min-h-11 min-w-11 rounded border border-line" onClick={() => playback.setPendingCount(playback.pendingCount - 1)} aria-label="Decrease repeats">
+            −
+          </button>
+          <span data-testid="pending-count" className="w-8 text-center text-sm">{playback.pendingCount}</span>
+          <button type="button" className="min-h-11 min-w-11 rounded border border-line" onClick={() => playback.setPendingCount(playback.pendingCount + 1)} aria-label="Increase repeats">
+            +
+          </button>
+        </div>
+        <button
+          type="button"
+          data-testid="set-repeats"
+          disabled={!playback.repeatsApply}
+          className="min-h-11 rounded border border-accent px-3 text-sm text-accent disabled:border-line disabled:text-muted"
+          onClick={() => playback.setRepeats()}
+        >
+          Set repeats
+        </button>
+        <button type="button" data-testid="set-loop" className="min-h-11 rounded bg-accent px-3 text-sm text-white" onClick={playback.setAsLoop}>
+          Set as loop
+        </button>
+      </div>
+      {!playback.repeatsApply ? <p className="pt-1 text-xs text-muted">These verses are outside the current loop.</p> : null}
+      <span className="sr-only">{selectionVerseRefs(selection).length}</span>
+    </div>
+  );
+}

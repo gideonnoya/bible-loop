@@ -1,0 +1,225 @@
+import { TRANSLATIONS, bookByCode, type TranslationId, type VerseRef } from "./bible";
+import type { LoopConfiguration } from "./configuration";
+import type { PlaybackEventInput } from "./events";
+import { chapterTiming } from "./timings";
+
+const ANON_KEY = "bible-loop-anon-id";
+const SESSION_KEY = "bible-loop-session";
+const COLOR_KEY = "bible-loop-colors";
+const QUEUE_KEY = "bible-loop-queue";
+const DOWNLOADS_KEY = "bible-loop-downloaded";
+const AUDIO_CACHE = "bible-loop-audio-v1";
+
+export type SessionSnapshot = {
+  configuration: LoopConfiguration;
+  verse: VerseRef | null;
+  playing: boolean;
+  speed: number;
+  sleepUntil: number | null;
+  passCompleted: boolean;
+  displayBook: string;
+  displayChapter: number;
+  engaged: boolean;
+};
+
+type QueueItem =
+  | { kind: "events"; events: PlaybackEventInput[] }
+  | { kind: "finish"; configuration: LoopConfiguration }
+  | { kind: "last"; configuration: LoopConfiguration; verse: VerseRef | null };
+
+export function getAnonId() {
+  const existing = localStorage.getItem(ANON_KEY);
+  if (existing) return existing;
+  const id = crypto.randomUUID();
+  localStorage.setItem(ANON_KEY, id);
+  return id;
+}
+
+export function readSession(): SessionSnapshot | null {
+  const raw = localStorage.getItem(SESSION_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as SessionSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+export function writeSession(session: SessionSnapshot) {
+  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+}
+
+export function readColorsRaw() {
+  const raw = localStorage.getItem(COLOR_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+export function writeColorsRaw(value: unknown) {
+  localStorage.setItem(COLOR_KEY, JSON.stringify(value));
+}
+
+function headers(anonId: string) {
+  return { "content-type": "application/json", "x-anon-id": anonId };
+}
+
+let memoryQueue: QueueItem[] | null = null;
+let flushing = false;
+
+function queue() {
+  if (!memoryQueue) {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]") as QueueItem[];
+      memoryQueue = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      memoryQueue = [];
+    }
+  }
+  return memoryQueue;
+}
+
+function persistQueue() {
+  localStorage.setItem(QUEUE_KEY, JSON.stringify(queue().slice(-200)));
+}
+
+export async function enqueue(anonId: string, item: QueueItem) {
+  queue().push(item);
+  persistQueue();
+  await flushQueue(anonId);
+}
+
+export async function flushQueue(anonId: string) {
+  if (flushing || typeof navigator === "undefined" || !navigator.onLine) return;
+  flushing = true;
+  let failed = false;
+  try {
+    while (queue().length > 0) {
+      const ok = await sendItem(anonId, queue()[0]);
+      if (!ok) {
+        failed = true;
+        break;
+      }
+      queue().shift();
+      persistQueue();
+    }
+  } catch {
+    failed = true;
+    persistQueue();
+  } finally {
+    flushing = false;
+  }
+  if (!failed && queue().length > 0) await flushQueue(anonId);
+}
+
+async function sendItem(anonId: string, item: QueueItem) {
+  if (item.kind === "events") {
+    const response = await fetch("/api/events", {
+      method: "POST",
+      headers: headers(anonId),
+      body: JSON.stringify({ events: item.events }),
+    });
+    return response.ok;
+  }
+  if (item.kind === "finish") {
+    const response = await fetch("/api/loops", {
+      method: "POST",
+      headers: headers(anonId),
+      body: JSON.stringify({ action: "finish", configuration: item.configuration }),
+    });
+    return response.ok;
+  }
+  const response = await fetch("/api/loops", {
+    method: "POST",
+    headers: headers(anonId),
+    body: JSON.stringify({ action: "last", configuration: item.configuration, verse: item.verse }),
+  });
+  return response.ok;
+}
+
+export async function saveLoopRequest(
+  anonId: string,
+  name: string,
+  configuration: LoopConfiguration,
+  favorite: boolean,
+) {
+  const response = await fetch("/api/loops", {
+    method: "POST",
+    headers: headers(anonId),
+    body: JSON.stringify({ action: "save", name, configuration, favorite }),
+  });
+  if (!response.ok) throw new Error("Save failed.");
+  return response.json() as Promise<{ id: string }>;
+}
+
+function audioRequest(fileset: string, file: string) {
+  return new Request(
+    `https://bible-loop.local/audio/${encodeURIComponent(fileset)}/${encodeURIComponent(file)}`,
+  );
+}
+
+export async function isAudioCached(fileset: string, file: string) {
+  if (typeof caches === "undefined") return false;
+  const cache = await caches.open(AUDIO_CACHE);
+  return Boolean(await cache.match(audioRequest(fileset, file)));
+}
+
+export async function cachedAudioSource(fileset: string, file: string) {
+  if (!(await isAudioCached(fileset, file))) return null;
+  const cache = await caches.open(AUDIO_CACHE);
+  const hit = await cache.match(audioRequest(fileset, file));
+  if (!hit) return null;
+  return URL.createObjectURL(await hit.blob());
+}
+
+const signedUrls = new Map<string, { url: string; expires: number }>();
+
+export async function resolveAudioSource(fileset: string, file: string) {
+  const cached = await cachedAudioSource(fileset, file);
+  if (cached) return { src: cached, blob: true as const };
+  if (!navigator.onLine) return { offline: true as const };
+  const key = `${fileset}/${file}`;
+  const existing = signedUrls.get(key);
+  if (existing && existing.expires > Date.now() + 60_000) return { src: existing.url, blob: false as const };
+  const response = await fetch(
+    `/api/audio?fileset=${encodeURIComponent(fileset)}&file=${encodeURIComponent(file)}`,
+  );
+  if (!response.ok) return { offline: true as const };
+  const payload = (await response.json()) as { url?: string };
+  if (!payload.url) return { offline: true as const };
+  signedUrls.set(key, { url: payload.url, expires: Date.now() + 50 * 60 * 1000 });
+  return { src: payload.url, blob: false as const };
+}
+
+function rememberDownload(fileset: string, file: string) {
+  const current = new Set<string>(JSON.parse(localStorage.getItem(DOWNLOADS_KEY) || "[]"));
+  current.add(`${fileset}/${file}`);
+  localStorage.setItem(DOWNLOADS_KEY, JSON.stringify([...current]));
+}
+
+export function bookHasDownload(book: string, translations: TranslationId[]) {
+  const saved = new Set<string>(JSON.parse(localStorage.getItem(DOWNLOADS_KEY) || "[]"));
+  const meta = bookByCode(book);
+  if (!meta) return false;
+  for (let chapter = 1; chapter <= meta.chapters; chapter += 1) {
+    for (const translation of translations) {
+      const timing = chapterTiming(translation, book, chapter);
+      if (!timing) continue;
+      if (saved.has(`${TRANSLATIONS[translation].fileset}/${timing.file}`)) return true;
+    }
+  }
+  return false;
+}
+
+export async function downloadAudioFile(fileset: string, file: string) {
+  const response = await fetch(
+    `/api/audio/file?fileset=${encodeURIComponent(fileset)}&file=${encodeURIComponent(file)}`,
+  );
+  if (!response.ok) throw new Error("Download failed.");
+  const cache = await caches.open(AUDIO_CACHE);
+  await cache.put(audioRequest(fileset, file), response);
+  rememberDownload(fileset, file);
+}

@@ -1,0 +1,207 @@
+"use client";
+
+import * as Dialog from "@radix-ui/react-dialog";
+import * as Select from "@radix-ui/react-select";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import type { LoopConfiguration } from "@/lib/configuration";
+import { formatListeningTime, formatWhen } from "@/lib/format";
+import { usePlayback } from "./playback-provider";
+
+type LoopRow = {
+  key: string;
+  name: string;
+  configuration: LoopConfiguration;
+  lastFinished: string | null;
+  finishes: number;
+  seconds: number;
+  favorite: boolean;
+};
+
+type LoopsPayload = {
+  finished: LoopRow[];
+  favorites: LoopRow[];
+  lastListened: LoopRow | null;
+};
+
+export function LoopsView() {
+  const playback = usePlayback();
+  const router = useRouter();
+  const [loops, setLoops] = useState<LoopsPayload | null>(null);
+  const [filteredAt, setFilteredAt] = useState(0);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setFilteredAt(Date.now()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const [order, setOrder] = useState("newest");
+  const [filter, setFilter] = useState("all");
+  const [open, setOpen] = useState<LoopRow | null>(null);
+  const [detail, setDetail] = useState<{ seconds: number; finishes: number; lastFinished: string | null; mostVerse: string | null } | null>(null);
+
+  useEffect(() => {
+    if (!playback.anonId) return;
+    let cancelled = false;
+    fetch(`/api/loops?anonId=${playback.anonId}`)
+      .then((response) => response.json())
+      .then((payload: LoopsPayload) => {
+        if (!cancelled) setLoops(payload);
+      })
+      .catch(() => {
+        if (!cancelled) setLoops({ finished: [], favorites: [], lastListened: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [playback.anonId, playback.passCompleted, playback.historyTick]);
+
+  useEffect(() => {
+    if (!open || !playback.anonId) return;
+    let cancelled = false;
+    fetch(`/api/loops?anonId=${playback.anonId}&key=${encodeURIComponent(open.key)}`)
+      .then((response) => response.json())
+      .then((payload) => {
+        if (!cancelled) setDetail(payload);
+      })
+      .catch(() => {
+        if (!cancelled) setDetail(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, playback.anonId]);
+
+  const finished = (loops?.finished ?? []).filter((row) => {
+    if (!row.lastFinished || filter === "all") return filter === "all" ? true : Boolean(row.lastFinished);
+    const time = new Date(row.lastFinished).getTime();
+    if (filter === "day") return time >= filteredAt - 86_400_000;
+    if (filter === "week") return time >= filteredAt - 7 * 86_400_000;
+    return true;
+  }).sort((a, b) => {
+    const left = new Date(a.lastFinished ?? 0).getTime();
+    const right = new Date(b.lastFinished ?? 0).getTime();
+    return order === "oldest" ? left - right : right - left;
+  });
+
+  const play = (row: LoopRow) => {
+    playback.playConfiguration(row.configuration);
+    setOpen(null);
+    router.push("/listen");
+  };
+
+  return (
+    <main data-testid="loops-page" className="px-4 pb-80 pt-6">
+      <h1 className="text-2xl">Loops</h1>
+      <section className="mt-6">
+        <div className="flex items-end justify-between gap-3">
+          <h2 className="text-lg">Finished</h2>
+          <div className="flex gap-2">
+            <FilterSelect value={filter} onChange={setFilter} />
+            <OrderSelect value={order} onChange={setOrder} />
+          </div>
+        </div>
+        {finished.length === 0 ? <p className="mt-2 text-sm text-muted">A loop appears here after it plays through once.</p> : null}
+        <ul className="mt-2 divide-y divide-line">
+          {finished.map((row) => (
+            <li key={row.key}>
+              <button type="button" data-testid="finished-row" className="flex w-full min-h-14 flex-col items-start py-2 text-left" onClick={() => setOpen(row)}>
+                <span>{row.name}</span>
+                <span className="text-xs text-muted">Last finished {formatWhen(row.lastFinished)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="mt-8">
+        <h2 className="text-lg">Favourites</h2>
+        {(loops?.favorites.length ?? 0) === 0 ? <p className="mt-2 text-sm text-muted">Finished favourites show up here.</p> : null}
+        <ul className="mt-2 divide-y divide-line">
+          {(loops?.favorites ?? []).map((row) => (
+            <li key={row.key}>
+              <button type="button" data-testid="favorite-row" className="flex w-full min-h-14 flex-col items-start py-2 text-left" onClick={() => setOpen(row)}>
+                <span>{row.name}</span>
+                <span className="text-xs text-muted">{formatListeningTime(row.seconds)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="mt-8">
+        <h2 className="text-lg">Last listened</h2>
+        {loops?.lastListened ? (
+          <button type="button" data-testid="last-listened" className="mt-2 flex w-full min-h-14 flex-col items-start py-2 text-left" onClick={() => setOpen(loops.lastListened)}>
+            <span>{loops.lastListened.name}</span>
+            <span className="text-xs text-muted">
+              {loops.lastListened.finishes > 0 ? `Finished ${formatWhen(loops.lastListened.lastFinished)}` : "Not finished yet"}
+            </span>
+          </button>
+        ) : (
+          <p className="mt-2 text-sm text-muted">Nothing has been listened to yet.</p>
+        )}
+      </section>
+      <Dialog.Root open={open !== null} onOpenChange={(next) => { if (!next) setOpen(null); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-[#211c16]/30" />
+          <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[min(24rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-xl border border-line bg-paper p-4" aria-describedby={undefined}>
+            <Dialog.Title>{open?.name}</Dialog.Title>
+            <div data-testid="loop-stats" className="mt-3 space-y-1 text-sm">
+              <p>Listening time {formatListeningTime(detail?.seconds ?? open?.seconds ?? 0)}</p>
+              <p>Finished {detail?.finishes ?? open?.finishes ?? 0} times</p>
+              <p>Last finished {formatWhen(detail?.lastFinished ?? open?.lastFinished ?? null)}</p>
+              <p>Most heard verse {detail?.mostVerse ?? "—"}</p>
+            </div>
+            <button type="button" data-testid="play-loop-again" className="mt-4 min-h-11 rounded bg-accent px-3 text-sm text-white" onClick={() => open && play(open)}>
+              Play again
+            </button>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </main>
+  );
+}
+
+function OrderSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <Select.Root value={value} onValueChange={onChange}>
+      <Select.Trigger data-testid="finished-order" className="min-h-11 rounded border border-line px-2 text-sm" aria-label="Order finished loops">
+        <Select.Value />
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Content className="z-50 rounded-lg border border-line bg-paper p-1">
+          <Select.Viewport>
+            <Select.Item value="newest" className="min-h-11 rounded px-3 py-2 text-sm outline-none data-[highlighted]:bg-line">
+              <Select.ItemText>Newest</Select.ItemText>
+            </Select.Item>
+            <Select.Item value="oldest" className="min-h-11 rounded px-3 py-2 text-sm outline-none data-[highlighted]:bg-line">
+              <Select.ItemText>Oldest</Select.ItemText>
+            </Select.Item>
+          </Select.Viewport>
+        </Select.Content>
+      </Select.Portal>
+    </Select.Root>
+  );
+}
+
+function FilterSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <Select.Root value={value} onValueChange={onChange}>
+      <Select.Trigger data-testid="finished-filter" className="min-h-11 rounded border border-line px-2 text-sm" aria-label="Filter finished loops">
+        <Select.Value />
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Content className="z-50 rounded-lg border border-line bg-paper p-1">
+          <Select.Viewport>
+            <Select.Item value="all" className="min-h-11 rounded px-3 py-2 text-sm outline-none data-[highlighted]:bg-line">
+              <Select.ItemText>All</Select.ItemText>
+            </Select.Item>
+            <Select.Item value="day" className="min-h-11 rounded px-3 py-2 text-sm outline-none data-[highlighted]:bg-line">
+              <Select.ItemText>Past day</Select.ItemText>
+            </Select.Item>
+            <Select.Item value="week" className="min-h-11 rounded px-3 py-2 text-sm outline-none data-[highlighted]:bg-line">
+              <Select.ItemText>Past week</Select.ItemText>
+            </Select.Item>
+          </Select.Viewport>
+        </Select.Content>
+      </Select.Portal>
+    </Select.Root>
+  );
+}
