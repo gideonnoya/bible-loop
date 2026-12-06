@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { DEFAULT_TRANSLATION_ORDER } from "@/lib/bible";
+import { DEFAULT_TRANSLATION_ORDER, verseKey } from "@/lib/bible";
 import { formatWhen } from "@/lib/format";
-import { loopLabel, selectionVerseRefs, translationsForVerse } from "@/lib/configuration";
+import { flattenRange, loopLabel, selectionVerseRefs, translationsForVerse } from "@/lib/configuration";
 import { usePlayback } from "./playback-provider";
 
 export function SelectionBar() {
@@ -35,6 +35,8 @@ export function SelectionBar() {
   }, [playback.anonId, single]);
 
   if (!selection) return null;
+  const loopKeys = new Set(flattenRange(playback.configuration.range).map((verse) => verseKey(verse)));
+  const continueAt = selectionVerseRefs(selection).find((ref) => loopKeys.has(verseKey(ref))) ?? null;
   const label = selection.kind === "chapters"
     ? loopLabel({
         range: { kind: "chapters", book: selection.book, chapters: selection.chapters },
@@ -118,6 +120,16 @@ export function SelectionBar() {
         <button type="button" data-testid="set-loop" className="chip-accent min-h-11 px-3 text-sm" onClick={playback.setAsLoop}>
           Set as loop
         </button>
+        {continueAt ? (
+          <button
+            type="button"
+            data-testid="continue-from-verse"
+            className="chip min-h-11 px-3 text-sm text-accent"
+            onClick={() => playback.continueFromVerse(continueAt)}
+          >
+            Continue from here
+          </button>
+        ) : null}
       </div>
       {!playback.repeatsApply ? <p className="pt-1 text-xs text-muted">These verses are outside the current loop.</p> : null}
       <span className="sr-only">{selectionVerseRefs(selection).length}</span>

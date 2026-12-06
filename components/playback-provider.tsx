@@ -130,6 +130,7 @@ type PlaybackValue = EngineState & {
   setPendingCount: (count: number) => void;
   setAsLoop: () => void;
   setRepeats: () => boolean;
+  continueFromVerse: (ref: VerseRef) => void;
   clearSelection: () => void;
   setTranslations: (translations: TranslationId[]) => void;
   toggleVerseTranslation: (id: TranslationId) => void;
@@ -730,6 +731,26 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           picker: { type: "chapter", book, mode: "select" },
         })),
       setPendingCount: (count) => setState((current) => ({ ...current, pendingCount: Math.min(99, Math.max(1, count)) })),
+      continueFromVerse: (ref) => {
+        const verses = flattenRange(state.configuration.range);
+        const verseIndex = verses.findIndex(
+          (verse) => verse.book === ref.book && verse.chapter === ref.chapter && verse.verse === ref.verse,
+        );
+        if (verseIndex < 0) return;
+        setState((current) => ({
+          ...current,
+          cursor: { verseIndex, repeatIndex: 0, translationIndex: 0 },
+          playing: true,
+          engaged: true,
+          offline: null,
+          selection: null,
+          picker: null,
+          playNonce: current.playNonce + 1,
+          displayBook: ref.book,
+          displayChapter: ref.chapter,
+          centerToken: current.centerToken + 1,
+        }));
+      },
       setAsLoop: () => {
         if (!state.selection) return;
         const refs = selectionVerseRefs(state.selection);
