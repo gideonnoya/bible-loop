@@ -72,11 +72,11 @@ export function PlayerBar() {
 }
 
 function SpeedMenu() {
-  const { speed, setSpeed } = usePlayback();
+  const { setSpeed } = usePlayback();
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger data-testid="speed-button" className="chip min-h-11 px-3 text-sm text-ink">
-        {formatSpeed(speed)}
+        Speed
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content side="top" align="end" className="floating z-50 min-w-24 rounded-xl bg-paper p-1">
