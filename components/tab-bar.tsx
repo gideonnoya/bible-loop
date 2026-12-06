@@ -14,22 +14,24 @@ export function TabBar() {
   return (
     <nav
       data-testid="tab-bar"
-      className="dock flex h-16 items-center bg-player px-2"
+      className="dock bg-player px-2 pb-[env(safe-area-inset-bottom)]"
     >
-      {TABS.map((tab) => {
-        const active = pathname === tab.href;
-        return (
-          <Link
-            key={tab.href}
-            href={tab.href}
-            data-testid={tab.testId}
-            aria-current={active ? "page" : undefined}
-            className={`flex h-11 flex-1 items-center justify-center text-sm ${active ? "chip-on font-semibold" : "text-muted"}`}
-          >
-            {tab.label}
-          </Link>
-        );
-      })}
+      <div className="flex h-16 items-center">
+        {TABS.map((tab) => {
+          const active = pathname === tab.href;
+          return (
+            <Link
+              key={tab.href}
+              href={tab.href}
+              data-testid={tab.testId}
+              aria-current={active ? "page" : undefined}
+              className={`flex h-11 flex-1 items-center justify-center text-sm ${active ? "chip-on font-semibold" : "text-muted"}`}
+            >
+              {tab.label}
+            </Link>
+          );
+        })}
+      </div>
     </nav>
   );
 }
