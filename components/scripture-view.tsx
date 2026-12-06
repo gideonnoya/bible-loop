@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { bookName, verseKey, type VerseRef } from "@/lib/bible";
 import { compositeOnPaper, exposureColor, readableOn, verseJoin } from "@/lib/color";
-import { selectionVerseRefs, translationsForVerse } from "@/lib/configuration";
+import { getCount, selectionVerseRefs, translationsForVerse } from "@/lib/configuration";
 import { usePlayback } from "./playback-provider";
 
 type ChapterPayload = {
@@ -110,6 +110,7 @@ export function ScriptureView() {
           const ref: VerseRef = { book: playback.displayBook, chapter: playback.displayChapter, verse: verse.verse };
           const key = verseKey(ref);
           const lines = translationsForVerse(playback.configuration, ref).filter((id) => verse.texts[id]);
+          const repeats = getCount(playback.configuration, ref);
           const own = colors[index];
           const background = blend(colors[index - 1] ?? null, own, colors[index + 1] ?? null, playback.paperColor);
           const tone = readableOn(own, playback.paperColor);
@@ -137,11 +138,13 @@ export function ScriptureView() {
               {lines.length === 0 ? (
                 <p className="font-serif text-lg">
                   <span className="mr-2 text-sm text-[var(--verse-muted)]">{verse.verse}</span>
+                  <RepeatMark count={repeats} />
                 </p>
               ) : (
                 lines.map((id, lineIndex) => (
                   <p key={id} data-testid={`line-${id}`} className={`text-left font-serif text-lg leading-relaxed ${playing && playback.playingTranslation === id ? "font-medium" : ""}`}>
                     {lineIndex === 0 ? <span className={`mr-2 align-baseline text-sm text-[var(--verse-muted)] ${selected.has(key) ? "font-semibold underline" : ""}`}>{verse.verse}</span> : <span className="mr-2 inline-block w-6" />}
+                    {lineIndex === 0 ? <RepeatMark count={repeats} /> : null}
                     <span className="mr-2 align-baseline text-[0.65rem] tracking-wide text-[var(--verse-muted)]">{id}</span>
                     {verse.texts[id]}
                   </p>
@@ -152,6 +155,15 @@ export function ScriptureView() {
         })}
       </div>
     </div>
+  );
+}
+
+function RepeatMark({ count }: { count: number }) {
+  if (count <= 1) return null;
+  return (
+    <span data-testid="verse-repeats" className="mr-2 align-baseline text-[0.65rem] tracking-wide text-[var(--verse-muted)]">
+      ×{count}
+    </span>
   );
 }
 
