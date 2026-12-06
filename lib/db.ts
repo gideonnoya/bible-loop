@@ -364,12 +364,13 @@ export async function listLoops(anonId: string) {
       favorite: savedLoop?.favorite ?? false,
     });
   }
-  const finishedKeys = new Set(finished.map((row) => row.key));
   const favorites: LoopRow[] = [];
+  const seenFavorites = new Set<string>();
   for (const row of saved) {
     if (!row.favorite) continue;
     const key = String(row.configuration_key);
-    if (!finishedKeys.has(key)) continue;
+    if (seenFavorites.has(key)) continue;
+    seenFavorites.add(key);
     const configuration = asConfiguration(row.configuration);
     if (!configuration) continue;
     const match = finished.find((item) => item.key === key);

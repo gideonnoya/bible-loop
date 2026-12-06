@@ -4,7 +4,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as Select from "@radix-ui/react-select";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import type { LoopConfiguration } from "@/lib/configuration";
+import { loopLabel, type LoopConfiguration } from "@/lib/configuration";
 import { formatListeningTime, formatWhen } from "@/lib/format";
 import { usePlayback } from "./playback-provider";
 
@@ -113,13 +113,16 @@ export function LoopsView() {
       </section>
       <section className="raised mt-8 rounded-2xl bg-player p-4">
         <h2 className="text-lg">Favourites</h2>
-        {(loops?.favorites.length ?? 0) === 0 ? <p className="mt-2 text-sm text-muted">Finished favourites show up here.</p> : null}
+        <SaveCurrent />
+        {(loops?.favorites.length ?? 0) === 0 ? <p className="mt-2 text-sm text-muted">Saved favourites show up here, finished or not.</p> : null}
         <ul className="mt-3 space-y-2">
           {(loops?.favorites ?? []).map((row) => (
             <li key={row.key}>
               <button type="button" data-testid="favorite-row" className="tile flex w-full min-h-14 flex-col items-start bg-paper px-3 py-2 text-left" onClick={() => setOpen(row)}>
                 <span>{row.name}</span>
-                <span className="text-xs text-muted">{formatListeningTime(row.seconds)}</span>
+                <span className="text-xs text-muted">
+                  {formatListeningTime(row.seconds)}{row.finishes === 0 ? " · Not finished yet" : ""}
+                </span>
               </button>
             </li>
           ))}
@@ -156,6 +159,59 @@ export function LoopsView() {
         </Dialog.Portal>
       </Dialog.Root>
     </main>
+  );
+}
+
+function SaveCurrent() {
+  const playback = usePlayback();
+  const current = loopLabel(playback.configuration);
+  return <SaveCurrentForm key={current} current={current} />;
+}
+
+function SaveCurrentForm({ current }: { current: string }) {
+  const playback = usePlayback();
+  const [name, setName] = useState(current);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  return (
+    <form
+      data-testid="save-form"
+      className="mt-3 flex flex-wrap items-center gap-2"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (!name.trim()) {
+          setError("A name is required.");
+          setSaved(false);
+          return;
+        }
+        try {
+          await playback.saveCurrent(name.trim(), true);
+          setError(null);
+          setSaved(true);
+        } catch {
+          setSaved(false);
+          setError("The loop could not be saved.");
+        }
+      }}
+    >
+      <p className="w-full text-sm text-muted">Current loop · {current}</p>
+      <input
+        data-testid="save-name"
+        value={name}
+        onChange={(event) => {
+          setName(event.target.value);
+          setSaved(false);
+        }}
+        placeholder="Name this loop"
+        aria-label="Loop name"
+        className="inset-field min-h-11 min-w-0 flex-1 rounded-lg bg-paper px-3 text-sm"
+      />
+      <button type="submit" data-testid="save-submit" className="chip-accent min-h-11 px-3 text-sm">
+        Save to favourites
+      </button>
+      {saved ? <p className="w-full text-xs text-muted">Saved. It stays here even if this pass is not finished.</p> : null}
+      {error ? <p className="w-full text-xs text-accent">{error}</p> : null}
+    </form>
   );
 }
 

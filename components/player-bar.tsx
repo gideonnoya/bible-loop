@@ -14,7 +14,6 @@ const menuItem = "flex min-h-11 cursor-pointer items-center px-3 text-sm outline
 export function PlayerBar() {
   const playback = usePlayback();
   const [now, setNow] = useState(0);
-  const [saveOpen, setSaveOpen] = useState(false);
   const count = playback.playingVerse ? getCount(playback.configuration, playback.playingVerse) : 1;
 
   useEffect(() => {
@@ -66,14 +65,10 @@ export function PlayerBar() {
             <SpeedMenu />
             <SleepMenu minutesLeft={minutesLeft} />
             <TranslationsMenu />
-            <button type="button" data-testid="save-loop" className="chip min-h-11 px-3 text-sm text-accent" onClick={() => setSaveOpen(true)}>
-              Save
-            </button>
             <ShareButton />
           </div>
         </div>
       )}
-      {saveOpen ? <SaveForm onClose={() => setSaveOpen(false)} /> : null}
     </div>
   );
 }
@@ -210,52 +205,6 @@ function ShareButton() {
     >
       {copied ? "Copied" : "Share"}
     </button>
-  );
-}
-
-function SaveForm({ onClose }: { onClose: () => void }) {
-  const { saveCurrent } = usePlayback();
-  const [name, setName] = useState("");
-  const [favorite, setFavorite] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <form
-      data-testid="save-form"
-      className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (!name.trim()) {
-          setError("A name is required.");
-          return;
-        }
-        try {
-          await saveCurrent(name.trim(), favorite);
-          onClose();
-        } catch {
-          setError("The loop could not be saved.");
-        }
-      }}
-    >
-      <input
-        data-testid="save-name"
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-        placeholder="Name this loop"
-        aria-label="Loop name"
-        className="inset-field min-h-11 flex-1 rounded-lg bg-paper px-3 text-sm"
-      />
-      <label className="flex min-h-11 items-center gap-2 text-sm">
-        <input data-testid="save-favorite" type="checkbox" checked={favorite} onChange={(event) => setFavorite(event.target.checked)} />
-        Favourite
-      </label>
-      <button type="submit" data-testid="save-submit" className="chip-accent min-h-11 px-3 text-sm">
-        Save
-      </button>
-      <button type="button" className="chip min-h-11 px-3 text-sm text-muted" onClick={onClose}>
-        Close
-      </button>
-      {error ? <p className="w-full text-xs text-accent">{error}</p> : null}
-    </form>
   );
 }
 
