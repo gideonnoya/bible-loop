@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AccountMenu } from "./account-menu";
 
 const TABS = [
   { href: "/listen", label: "Listening", testId: "tab-listening" },
@@ -11,6 +12,7 @@ const TABS = [
 
 export function TabBar() {
   const pathname = usePathname();
+  const accountActive = pathname.startsWith("/auth") || pathname.startsWith("/account");
   return (
     <nav
       data-testid="tab-bar"
@@ -31,6 +33,7 @@ export function TabBar() {
             </Link>
           );
         })}
+        <AccountMenu active={accountActive} />
       </div>
     </nav>
   );
