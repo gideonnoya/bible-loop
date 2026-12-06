@@ -4,7 +4,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as Select from "@radix-ui/react-select";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { loopLabel, type LoopConfiguration } from "@/lib/configuration";
+import { encodeLoop, loopLabel, type LoopConfiguration } from "@/lib/configuration";
 import { formatListeningTime, formatWhen } from "@/lib/format";
 import { usePlayback } from "./playback-provider";
 
@@ -209,9 +209,38 @@ function SaveCurrentForm({ current }: { current: string }) {
       <button type="submit" data-testid="save-submit" className="chip-accent min-h-11 px-3 text-sm">
         Save to favourites
       </button>
+      <ShareCurrent />
       {saved ? <p className="w-full text-xs text-muted">Saved. It stays here even if this pass is not finished.</p> : null}
       {error ? <p className="w-full text-xs text-accent">{error}</p> : null}
     </form>
+  );
+}
+
+function ShareCurrent() {
+  const { configuration } = usePlayback();
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      data-testid="share-loop"
+      className="chip min-h-11 px-3 text-sm text-accent"
+      onClick={async () => {
+        const link = `${window.location.origin}/listen?loop=${encodeLoop(configuration)}`;
+        if (navigator.share) {
+          try {
+            await navigator.share({ title: "Bible Loop", url: link });
+            return;
+          } catch {
+            /* fall through to copy when share is dismissed or unavailable */
+          }
+        }
+        await navigator.clipboard.writeText(link);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1500);
+      }}
+    >
+      {copied ? "Copied" : "Share"}
+    </button>
   );
 }
 

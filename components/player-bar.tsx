@@ -5,7 +5,6 @@ import * as Popover from "@radix-ui/react-popover";
 import { useEffect, useState } from "react";
 import { DEFAULT_TRANSLATION_ORDER, SLEEP_MINUTES, SPEEDS, bookName, type TranslationId } from "@/lib/bible";
 import { getCount, loopLabel } from "@/lib/configuration";
-import { encodeLoop } from "@/lib/configuration";
 import { formatSpeed } from "@/lib/format";
 import { bindPlayerProgress, usePlayback } from "./playback-provider";
 
@@ -65,7 +64,6 @@ export function PlayerBar() {
             <SpeedMenu />
             <SleepMenu minutesLeft={minutesLeft} />
             <TranslationsMenu />
-            <ShareButton />
           </div>
         </div>
       )}
@@ -177,34 +175,6 @@ function TranslationsMenu() {
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
-  );
-}
-
-function ShareButton() {
-  const { configuration } = usePlayback();
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      data-testid="share-loop"
-      className="chip min-h-11 px-3 text-sm text-accent"
-      onClick={async () => {
-        const link = `${window.location.origin}/listen?loop=${encodeLoop(configuration)}`;
-        if (navigator.share) {
-          try {
-            await navigator.share({ title: "Bible Loop", url: link });
-            return;
-          } catch {
-            /* fall through to copy when share is dismissed or unavailable */
-          }
-        }
-        await navigator.clipboard.writeText(link);
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 1500);
-      }}
-    >
-      {copied ? "Copied" : "Share"}
-    </button>
   );
 }
 
