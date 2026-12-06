@@ -190,6 +190,20 @@ export async function cachedAudioSource(fileset: string, file: string) {
   return URL.createObjectURL(await hit.blob());
 }
 
+export async function readAudioBytes(fileset: string, file: string) {
+  if (typeof caches !== "undefined" && (await isAudioCached(fileset, file))) {
+    const cache = await caches.open(AUDIO_CACHE);
+    const hit = await cache.match(audioRequest(fileset, file));
+    if (hit) return hit.arrayBuffer();
+  }
+  if (typeof navigator !== "undefined" && !navigator.onLine) return null;
+  const response = await fetch(
+    `/api/audio/file?fileset=${encodeURIComponent(fileset)}&file=${encodeURIComponent(file)}`,
+  );
+  if (!response.ok) return null;
+  return response.arrayBuffer();
+}
+
 const signedUrls = new Map<string, { url: string; expires: number }>();
 
 export async function resolveAudioSource(fileset: string, file: string) {

@@ -16,6 +16,7 @@ import {
   TRANSLATIONS,
   bookByCode,
   bookName,
+  formatRef,
   verseKey,
   type Speed,
   type TranslationId,
@@ -28,7 +29,6 @@ import {
   enqueue,
   flushQueue,
   getAnonId,
-  resolveAudioSource,
   saveLoopRequest,
   writeColorsRaw,
   writeSession,
@@ -54,6 +54,7 @@ import {
 import type { PlaybackEventInput } from "@/lib/events";
 import { currentVerse, resolvePlayable, resumeCursor, stepCursor } from "@/lib/playback-logic";
 import { chapterTiming, chapterVerseRefs, verseWindow } from "@/lib/timings";
+import { verseClipUrl } from "@/lib/verse-clips";
 
 export type Exposure = { plays: number; seconds: number };
 
@@ -287,8 +288,6 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const segmentRef = useRef<Segment | null>(null);
   const tokenRef = useRef(0);
-  const rafRef = useRef(0);
-  const blobRef = useRef<string | null>(null);
   const refreshStats = useCallback(async () => {
     if (!state.anonId) return;
     const response = await fetch(`/api/stats?anonId=${state.anonId}`);
@@ -378,150 +377,198 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     void enqueue(anonId, { kind: "events", events: [event] }).then(() => refreshStats());
   }, [refreshStats]);
 
-  const finishSegment = useCallback((completed: boolean) => {
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    recordSegment(completed);
-    if (!completed) return;
-    const current = stateRef.current;
-    const verses = flattenRange(current.configuration.range);
-    const counts = verses.map((verse) => getCount(current.configuration, verse));
-    const translationCounts = verses.map((verse) => translationsForVerse(current.configuration, verse).length);
-    const next = stepCursor(current.cursor, verses.length, translationCounts, counts);
-    const verse = verses[next.cursor.verseIndex] ?? verses[0];
-    if (next.finishedPass && current.anonId) {
-      void enqueue(current.anonId, { kind: "finish", configuration: current.configuration }).then(() => refreshStats());
-    }
-    if (verse && current.anonId) {
-      void enqueue(current.anonId, { kind: "last", configuration: current.configuration, verse });
-    }
-    setState((engine) => ({
-      ...engine,
-      cursor: next.cursor,
-      passCompleted: engine.passCompleted || next.finishedPass,
-      displayBook: verse?.book ?? engine.displayBook,
-      displayChapter: verse?.chapter ?? engine.displayChapter,
-      centerToken: engine.centerToken + 1,
-    }));
-  }, [recordSegment, refreshStats]);
-
   useEffect(() => {
     const audio = audioRef.current;
     if (!state.ready || !audio) return;
     if (!state.playing) {
       audio.pause();
+      if (navigator.mediaSession) navigator.mediaSession.playbackState = "paused";
       return;
     }
     const token = ++tokenRef.current;
     let cancelled = false;
+    let advancing = false;
     const configuration = state.configuration;
-    const resolved = resolvePlayable(configuration, state.cursor);
-    if (!resolved.playable) return;
     const verses = flattenRange(configuration.range);
-    const verse = verses[state.cursor.verseIndex];
-    const translation = verse ? translationsForVerse(configuration, verse)[state.cursor.translationIndex] : undefined;
-    if (!verse || !translation) return;
-    const window = verseWindow(translation, verse);
-    if (!window) return;
-    const { start, end } = window;
-    const timing = chapterTiming(translation, verse.book, verse.chapter);
-    if (!timing) return;
-    const fileset = TRANSLATIONS[translation].fileset;
-
-    const run = async () => {
-      const source = await resolveAudioSource(fileset, timing.file);
-      if (cancelled || token !== tokenRef.current) {
-        if ("src" in source && source.blob) URL.revokeObjectURL(source.src);
-        return;
-      }
-      if ("offline" in source) {
-        setState((current) => ({
-          ...current,
-          playing: false,
-          offline: {
-            book: verse.book,
-            chapter: verse.chapter,
-            bookHasAny: bookHasDownload(verse.book, translationsUsed(configuration, chapterVerseRefs(verse.book, verse.chapter))),
-          },
-        }));
-        return;
-      }
-      if (blobRef.current) URL.revokeObjectURL(blobRef.current);
-      blobRef.current = source.blob ? source.src : null;
-      audio.src = source.src;
-      audio.playbackRate = stateRef.current.speed;
-      audio.preservesPitch = true;
-      try {
-        if (audio.readyState < 1) {
-          await new Promise<void>((resolve, reject) => {
-            const ok = () => { cleanup(); resolve(); };
-            const err = () => { cleanup(); reject(new Error("audio")); };
-            const cleanup = () => {
-              audio.removeEventListener("loadedmetadata", ok);
-              audio.removeEventListener("error", err);
-            };
-            audio.addEventListener("loadedmetadata", ok);
-            audio.addEventListener("error", err);
-          });
-        }
-      } catch {
-        if (!cancelled) {
-          setState((current) => ({
-            ...current,
-            playing: false,
-            offline: {
-              book: verse.book,
-              chapter: verse.chapter,
-              bookHasAny: bookHasDownload(verse.book, translationsUsed(configuration, chapterVerseRefs(verse.book, verse.chapter))),
-            },
-          }));
-        }
-        return;
-      }
-      if (cancelled || token !== tokenRef.current) return;
-      try {
-        audio.currentTime = start;
-      } catch {
-        /* seek when the browser allows it */
-      }
-      segmentRef.current = {
-        start,
-        end,
+    const lists = verses.map((verse) => translationsForVerse(configuration, verse));
+    const translationCounts = lists.map((list) => list.length);
+    const counts = verses.map((verse) => getCount(configuration, verse));
+    type Step = {
+      cursor: { verseIndex: number; repeatIndex: number; translationIndex: number };
+      verse: VerseRef;
+      translation: TranslationId;
+      start: number;
+      end: number;
+      fileset: string;
+      file: string;
+      url?: string;
+    };
+    const steps: Step[] = [];
+    let walk = { verseIndex: 0, repeatIndex: 0, translationIndex: 0 };
+    const limit = verses.length * Math.max(...translationCounts, 1) * 99 + 8;
+    for (let attempt = 0; attempt < limit; attempt += 1) {
+      const playable = resolvePlayable(configuration, walk);
+      if (!playable.playable) break;
+      walk = playable.cursor;
+      const verse = verses[walk.verseIndex];
+      const translation = lists[walk.verseIndex]?.[walk.translationIndex];
+      const timing = translation ? chapterTiming(translation, verse.book, verse.chapter) : null;
+      const window = translation ? verseWindow(translation, verse) : null;
+      if (!verse || !translation || !timing || !window) break;
+      steps.push({
+        cursor: { ...walk },
         verse,
         translation,
+        start: window.start,
+        end: window.end,
+        fileset: TRANSLATIONS[translation].fileset,
+        file: timing.file,
+      });
+      const next = stepCursor(walk, verses.length, translationCounts, counts);
+      if (next.finishedPass) break;
+      walk = next.cursor;
+    }
+    const sameCursor = (
+      left: { verseIndex: number; repeatIndex: number; translationIndex: number },
+      right: { verseIndex: number; repeatIndex: number; translationIndex: number },
+    ) => left.verseIndex === right.verseIndex && left.repeatIndex === right.repeatIndex && left.translationIndex === right.translationIndex;
+    const starting = resolvePlayable(configuration, stateRef.current.cursor);
+    let index = steps.findIndex((step) => sameCursor(step.cursor, starting.cursor));
+    if (index < 0) index = 0;
+
+    const markOffline = (verse: VerseRef) => {
+      setState((current) => ({
+        ...current,
+        playing: false,
+        offline: {
+          book: verse.book,
+          chapter: verse.chapter,
+          bookHasAny: bookHasDownload(verse.book, translationsUsed(configuration, chapterVerseRefs(verse.book, verse.chapter))),
+        },
+      }));
+    };
+    const warm = async (step: Step) => {
+      if (step.url) return step.url;
+      const url = await verseClipUrl(step.fileset, step.file, step.start, step.end);
+      step.url = url;
+      return url;
+    };
+    const startClip = (nextIndex: number, finishedPass: boolean) => {
+      const step = steps[nextIndex];
+      if (!step?.url) return;
+      index = nextIndex;
+      segmentRef.current = {
+        start: 0,
+        end: Math.max(step.end - step.start, 0.05),
+        verse: step.verse,
+        translation: step.translation,
         configuration,
         recorded: false,
       };
+      audio.playbackRate = stateRef.current.speed;
+      audio.preservesPitch = true;
+      audio.src = step.url;
       try {
-        await audio.play();
+        audio.currentTime = 0;
       } catch {
-        if (!cancelled) setState((current) => ({ ...current, playing: false }));
+        /* the clip starts at the beginning once it loads */
+      }
+      void audio.play().catch(() => {
+        if (!cancelled && token === tokenRef.current) setState((current) => ({ ...current, playing: false }));
+      });
+      if (navigator.mediaSession) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: formatRef(step.verse),
+          artist: step.translation,
+          album: "Bible Loop",
+        });
+        navigator.mediaSession.playbackState = "playing";
+      }
+      const anonId = stateRef.current.anonId;
+      if (anonId) {
+        if (finishedPass) void enqueue(anonId, { kind: "finish", configuration }).then(() => refreshStats());
+        void enqueue(anonId, { kind: "last", configuration, verse: step.verse });
+      }
+      setState((engine) => ({
+        ...engine,
+        cursor: step.cursor,
+        passCompleted: engine.passCompleted || finishedPass,
+        displayBook: step.verse.book,
+        displayChapter: step.verse.chapter,
+        centerToken: engine.centerToken + 1,
+        offline: null,
+      }));
+      const follow = steps[(nextIndex + 1) % steps.length];
+      if (follow && !follow.url) void warm(follow);
+    };
+    const onEnded = () => {
+      if (cancelled || token !== tokenRef.current || advancing) return;
+      if (audio.duration > 0.5 && audio.currentTime < 0.2) return;
+      const current = steps[index];
+      if (!current) return;
+      advancing = true;
+      recordSegment(true);
+      const sleepUntil = stateRef.current.sleepUntil;
+      if (sleepUntil && Date.now() >= sleepUntil) {
+        setState((engine) => ({ ...engine, playing: false, sleepUntil: null }));
+        advancing = false;
         return;
       }
-      if (token !== tokenRef.current) return;
-      if (cancelled) {
-        audio.pause();
+      const next = stepCursor(current.cursor, verses.length, translationCounts, counts);
+      let nextIndex = 0;
+      if (!next.finishedPass) {
+        const found = steps.findIndex((step) => sameCursor(step.cursor, next.cursor));
+        nextIndex = found < 0 ? 0 : found;
+      }
+      const step = steps[nextIndex];
+      if (!step) {
+        advancing = false;
         return;
       }
-      if (stateRef.current.anonId) {
-        void enqueue(stateRef.current.anonId, { kind: "last", configuration, verse });
+      if (step.url) {
+        startClip(nextIndex, next.finishedPass);
+        advancing = false;
+        return;
       }
-      const tick = () => {
+      void warm(step).then(() => {
         if (cancelled || token !== tokenRef.current) return;
-        const span = Math.max(end - start, 0.001);
-        const progress = Math.min(1, Math.max(0, (audio.currentTime - start) / span));
-        if (progressNode) progressNode.style.transform = `scaleX(${progress})`;
-        if (audio.currentTime >= end - 0.04 || audio.ended) {
-          finishSegment(true);
-          return;
+        startClip(nextIndex, next.finishedPass);
+        advancing = false;
+      }).catch(() => {
+        if (!cancelled) markOffline(step.verse);
+        advancing = false;
+      });
+    };
+    const onTime = () => {
+      const segment = segmentRef.current;
+      if (!segment || !progressNode) return;
+      const span = Math.max(segment.end - segment.start, 0.001);
+      const progress = Math.min(1, Math.max(0, (audio.currentTime - segment.start) / span));
+      progressNode.style.transform = `scaleX(${progress})`;
+    };
+    audio.addEventListener("ended", onEnded);
+    audio.addEventListener("timeupdate", onTime);
+    const run = async () => {
+      if (steps.length === 0) return;
+      const first = steps[index];
+      try {
+        await warm(first);
+        if (cancelled || token !== tokenRef.current) return;
+        await Promise.all(steps.filter((step) => step.fileset === first.fileset && step.file === first.file).map((step) => warm(step)));
+        if (cancelled || token !== tokenRef.current) return;
+        for (const step of steps) {
+          if (!step.url) void warm(step).catch(() => undefined);
         }
-        rafRef.current = requestAnimationFrame(tick);
-      };
-      rafRef.current = requestAnimationFrame(tick);
+        startClip(index, false);
+      } catch {
+        if (!cancelled && token === tokenRef.current) markOffline(first.verse);
+      }
     };
     void run();
     return () => {
       cancelled = true;
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      audio.removeEventListener("ended", onEnded);
+      audio.removeEventListener("timeupdate", onTime);
       recordSegment(false);
       audio.pause();
     };
@@ -529,13 +576,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     state.ready,
     state.playing,
     state.playNonce,
-    state.cursor.verseIndex,
-    state.cursor.repeatIndex,
-    state.cursor.translationIndex,
     state.configuration,
-    state.anonId,
-    state.cursor,
-    finishSegment,
     recordSegment,
     refreshStats,
   ]);
@@ -553,6 +594,27 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (audioRef.current) audioRef.current.playbackRate = state.speed;
   }, [state.speed]);
+
+  useEffect(() => {
+    const session = navigator.mediaSession;
+    if (!session) return;
+    const play = () => setState((current) => ({ ...current, playing: true, engaged: true, offline: null }));
+    const pause = () => setState((current) => ({ ...current, playing: false }));
+    try {
+      session.setActionHandler("play", play);
+      session.setActionHandler("pause", pause);
+    } catch {
+      /* this browser does not keep lock-screen actions */
+    }
+    return () => {
+      try {
+        session.setActionHandler("play", null);
+        session.setActionHandler("pause", null);
+      } catch {
+        /* already cleared */
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!state.sleepUntil) return;

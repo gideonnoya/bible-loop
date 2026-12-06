@@ -13,6 +13,7 @@ import {
 } from "./configuration";
 import { resumeCursor, stepCursor } from "./playback-logic";
 import { chapterTiming, chapterVerseNumbers, verseWindow } from "./timings";
+import { encodeWavClip } from "./verse-clips";
 
 test("verse range and chapter range flatten in order", () => {
   const luke = flattenRange({
@@ -35,6 +36,25 @@ test("timestamp verse numbers include gaps and the extra Dutch verse", () => {
   assert.equal(chapterVerseNumbers("MAT", 17).includes(21), true);
   assert.equal(chapterVerseNumbers("JHN", 1).includes(52), true);
   assert.equal(chapterVerseNumbers("JHN", 1).length, 52);
+});
+
+test("a verse clip is only that verse, not the whole chapter", () => {
+  const samples = new Float32Array(16000);
+  samples[8000] = 0.5;
+  const pcm = {
+    sampleRate: 8000,
+    numberOfChannels: 1,
+    length: samples.length,
+    getChannelData: () => samples,
+  };
+  const clip = encodeWavClip(pcm, 1, 1.5);
+  return clip.arrayBuffer().then((buffer) => {
+    const view = new DataView(buffer);
+    assert.equal(String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3)), "RIFF");
+    assert.equal(view.getUint32(40, true), 8000);
+    assert.equal(buffer.byteLength, 44 + 8000);
+    assert.equal(view.getInt16(44, true), 0x3fff);
+  });
 });
 
 test("a verse ends a fifth of a second before the next verse starts", () => {
