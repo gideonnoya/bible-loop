@@ -57,8 +57,16 @@ export function SelectionBar() {
     <div data-testid="selection-bar" className="floating rounded-2xl bg-player px-3 py-2">
       <div className="flex items-center justify-between gap-2">
         <p data-testid="selection-label" className="truncate text-sm">{label}</p>
-        <button type="button" className="chip min-h-9 px-3 text-sm text-muted" onClick={playback.clearSelection}>
-          Clear
+        <button
+          type="button"
+          data-testid="close-selection"
+          className="chip grid h-9 w-9 shrink-0 place-items-center text-muted"
+          onClick={playback.clearSelection}
+          aria-label="Close"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3.5 w-3.5">
+            <path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
         </button>
       </div>
       {single ? (
