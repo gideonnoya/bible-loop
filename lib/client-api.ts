@@ -155,6 +155,21 @@ export async function saveLoopRequest(
   return response.json() as Promise<{ id: string }>;
 }
 
+export async function setLoopFavoriteRequest(
+  anonId: string,
+  configuration: LoopConfiguration,
+  favorite: boolean,
+  name = "",
+) {
+  const response = await fetch("/api/loops", {
+    method: "POST",
+    headers: headers(anonId),
+    body: JSON.stringify({ action: "favorite", name, configuration, favorite }),
+  });
+  if (!response.ok) throw new Error("Save failed.");
+  return response.json() as Promise<{ id?: string; ok?: boolean }>;
+}
+
 function audioRequest(fileset: string, file: string) {
   return new Request(
     `https://bible-loop.local/audio/${encodeURIComponent(fileset)}/${encodeURIComponent(file)}`,

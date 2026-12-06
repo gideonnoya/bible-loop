@@ -4,7 +4,8 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as Select from "@radix-ui/react-select";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { encodeLoop, loopLabel, type LoopConfiguration } from "@/lib/configuration";
+import { setLoopFavoriteRequest } from "@/lib/client-api";
+import { encodeLoop, type LoopConfiguration } from "@/lib/configuration";
 import { formatListeningTime, formatWhen } from "@/lib/format";
 import { usePlayback } from "./playback-provider";
 
@@ -88,6 +89,21 @@ export function LoopsView() {
     router.push("/listen");
   };
 
+  const reload = async () => {
+    if (!playback.anonId) return;
+    const response = await fetch(`/api/loops?anonId=${playback.anonId}`);
+    const payload = (await response.json()) as LoopsPayload;
+    setLoops(payload);
+    setOpen((current) => {
+      if (!current) return null;
+      const rows = [...payload.finished, ...payload.favorites, ...(payload.lastListened ? [payload.lastListened] : [])];
+      const match = rows.find((row) => row.key === current.key);
+      if (!match) return { ...current, favorite: false };
+      const favorite = rows.find((row) => row.key === current.key && row.favorite);
+      return favorite ?? { ...match, favorite: false };
+    });
+  };
+
   return (
     <main data-testid="loops-page" className="px-4 pb-96 pt-6">
       <h1 className="text-2xl">Loops</h1>
@@ -113,7 +129,6 @@ export function LoopsView() {
       </section>
       <section className="raised mt-8 rounded-2xl bg-player p-4">
         <h2 className="text-lg">Favourites</h2>
-        <SaveCurrent />
         {(loops?.favorites.length ?? 0) === 0 ? <p className="mt-2 text-sm text-muted">Saved favourites show up here, finished or not.</p> : null}
         <ul className="mt-3 space-y-2">
           {(loops?.favorites ?? []).map((row) => (
@@ -152,9 +167,15 @@ export function LoopsView() {
               <p>Last finished {formatWhen(detail?.lastFinished ?? open?.lastFinished ?? null)}</p>
               <p>Most heard verse {detail?.mostVerse ?? "—"}</p>
             </div>
-            <button type="button" data-testid="play-loop-again" className="chip-accent mt-4 min-h-11 px-4 text-sm" onClick={() => open && play(open)}>
-              Play again
-            </button>
+            {open ? (
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <button type="button" data-testid="play-loop-again" className="chip-accent min-h-11 px-4 text-sm" onClick={() => play(open)}>
+                  Play again
+                </button>
+                <ShareLoop configuration={open.configuration} />
+                <LoopFavorite key={`${open.key}:${open.favorite}`} row={open} anonId={playback.anonId} onChanged={reload} />
+              </div>
+            ) : null}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
@@ -162,62 +183,7 @@ export function LoopsView() {
   );
 }
 
-function SaveCurrent() {
-  const playback = usePlayback();
-  const current = loopLabel(playback.configuration);
-  return <SaveCurrentForm key={current} current={current} />;
-}
-
-function SaveCurrentForm({ current }: { current: string }) {
-  const playback = usePlayback();
-  const [name, setName] = useState(current);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  return (
-    <form
-      data-testid="save-form"
-      className="mt-3 flex flex-wrap items-center gap-2"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (!name.trim()) {
-          setError("A name is required.");
-          setSaved(false);
-          return;
-        }
-        try {
-          await playback.saveCurrent(name.trim(), true);
-          setError(null);
-          setSaved(true);
-        } catch {
-          setSaved(false);
-          setError("The loop could not be saved.");
-        }
-      }}
-    >
-      <p className="w-full text-sm text-muted">Current loop · {current}</p>
-      <input
-        data-testid="save-name"
-        value={name}
-        onChange={(event) => {
-          setName(event.target.value);
-          setSaved(false);
-        }}
-        placeholder="Name this loop"
-        aria-label="Loop name"
-        className="inset-field min-h-11 min-w-0 flex-1 rounded-lg bg-paper px-3 text-sm"
-      />
-      <button type="submit" data-testid="save-submit" className="chip-accent min-h-11 px-3 text-sm">
-        Save to favourites
-      </button>
-      <ShareCurrent />
-      {saved ? <p className="w-full text-xs text-muted">Saved. It stays here even if this pass is not finished.</p> : null}
-      {error ? <p className="w-full text-xs text-accent">{error}</p> : null}
-    </form>
-  );
-}
-
-function ShareCurrent() {
-  const { configuration } = usePlayback();
+function ShareLoop({ configuration }: { configuration: LoopConfiguration }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -241,6 +207,78 @@ function ShareCurrent() {
     >
       {copied ? "Copied" : "Share"}
     </button>
+  );
+}
+
+function LoopFavorite({ row, anonId, onChanged }: { row: LoopRow; anonId: string; onChanged: () => Promise<void> }) {
+  const [name, setName] = useState(row.name);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  if (row.favorite) {
+    return (
+      <>
+        <button
+          type="button"
+          data-testid="remove-favorite"
+          className="chip min-h-11 px-3 text-sm"
+          disabled={pending}
+          onClick={async () => {
+            setPending(true);
+            setError(null);
+            try {
+              await setLoopFavoriteRequest(anonId, row.configuration, false);
+              await onChanged();
+            } catch {
+              setError("The favourite could not be removed.");
+            } finally {
+              setPending(false);
+            }
+          }}
+        >
+          Remove from favourites
+        </button>
+        {error ? <p className="w-full text-xs text-accent">{error}</p> : null}
+      </>
+    );
+  }
+  return (
+    <form
+      data-testid="save-form"
+      className="flex w-full flex-wrap items-center gap-2"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (!name.trim()) {
+          setError("A name is required.");
+          return;
+        }
+        setPending(true);
+        try {
+          await setLoopFavoriteRequest(anonId, row.configuration, true, name.trim());
+          setError(null);
+          await onChanged();
+        } catch {
+          setError("The loop could not be saved.");
+        } finally {
+          setPending(false);
+        }
+      }}
+    >
+      <input
+        data-testid="save-name"
+        value={name}
+        onChange={(event) => {
+          setName(event.target.value);
+          setError(null);
+        }}
+        placeholder="Name this loop"
+        aria-label="Loop name"
+        className="inset-field min-h-11 min-w-0 flex-1 rounded-lg bg-paper px-3 text-sm"
+      />
+      <button type="submit" data-testid="save-submit" className="chip-accent min-h-11 px-3 text-sm" disabled={pending}>
+        Save to favourites
+      </button>
+      {error ? <p className="w-full text-xs text-accent">{error}</p> : null}
+    </form>
   );
 }
 

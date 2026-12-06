@@ -141,6 +141,32 @@ export async function saveLoop(
   return { id: String(rows[0].id) };
 }
 
+export async function setLoopFavorite(
+  anonId: string,
+  name: string,
+  configuration: LoopConfiguration,
+  favorite: boolean,
+) {
+  const sql = database();
+  await ensureSchema();
+  const key = configurationKey(configuration);
+  if (!favorite) {
+    await sql`UPDATE saved_loops SET favorite = false
+      WHERE anon_id = ${anonId}::uuid AND configuration_key = ${key}`;
+    return { ok: true };
+  }
+  const existing = await sql`SELECT id FROM saved_loops
+    WHERE anon_id = ${anonId}::uuid AND configuration_key = ${key}
+    ORDER BY created_at DESC LIMIT 1`;
+  if (existing[0]?.id) {
+    await sql`UPDATE saved_loops
+      SET favorite = true, name = ${name}
+      WHERE anon_id = ${anonId}::uuid AND configuration_key = ${key}`;
+    return { id: String(existing[0].id) };
+  }
+  return saveLoop(anonId, name, configuration, true);
+}
+
 export async function touchLastListened(
   anonId: string,
   configuration: LoopConfiguration,

@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { parseConfiguration } from "@/lib/configuration";
-import { insertFinish, listLoops, loopStats, saveLoop, touchLastListened } from "@/lib/db";
+import { insertFinish, listLoops, loopStats, saveLoop, setLoopFavorite, touchLastListened } from "@/lib/db";
 import { anonRequired, readAnonId } from "@/lib/http";
 import type { VerseRef } from "@/lib/bible";
 
@@ -40,6 +40,13 @@ export async function POST(request: Request) {
     const name = body.name?.trim() ?? "";
     if (!name || name.length > 80) return Response.json({ error: "A name is required." }, { status: 400 });
     const saved = await saveLoop(anonId, name, configuration, Boolean(body.favorite));
+    return Response.json(saved);
+  }
+  if (body.action === "favorite") {
+    const favorite = Boolean(body.favorite);
+    const name = body.name?.trim() ?? "";
+    if (favorite && (!name || name.length > 80)) return Response.json({ error: "A name is required." }, { status: 400 });
+    const saved = await setLoopFavorite(anonId, name, configuration, favorite);
     return Response.json(saved);
   }
   return Response.json({ error: "Invalid loop." }, { status: 400 });
