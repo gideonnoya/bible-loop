@@ -5,7 +5,7 @@ import * as Select from "@radix-ui/react-select";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { setLoopFavoriteRequest } from "@/lib/client-api";
-import { encodeLoop, type LoopConfiguration } from "@/lib/configuration";
+import { configurationKey, encodeLoop, type LoopConfiguration } from "@/lib/configuration";
 import { formatListeningTime, formatWhen } from "@/lib/format";
 import { usePlayback } from "./playback-provider";
 
@@ -71,6 +71,13 @@ export function LoopsView() {
     };
   }, [open, playback.anonId]);
 
+  const currentKey = configurationKey(playback.configuration);
+  const savedFavorites = (loops?.favorites ?? []).filter((row) => {
+    const unfinished = row.finishes === 0;
+    const isCurrent = row.key === currentKey || row.key === loops?.lastListened?.key;
+    return !(unfinished && isCurrent);
+  });
+
   const finished = (loops?.finished ?? []).filter((row) => {
     if (!row.lastFinished || filter === "all") return filter === "all" ? true : Boolean(row.lastFinished);
     const time = new Date(row.lastFinished).getTime();
@@ -129,9 +136,9 @@ export function LoopsView() {
       </section>
       <section className="raised mt-8 rounded-2xl bg-player p-4">
         <h2 className="text-lg">Favourites</h2>
-        {(loops?.favorites.length ?? 0) === 0 ? <p className="mt-2 text-sm text-muted">Saved favourites show up here, finished or not.</p> : null}
+        {savedFavorites.length === 0 ? <p className="mt-2 text-sm text-muted">Saved favourites show up here.</p> : null}
         <ul className="mt-3 space-y-2">
-          {(loops?.favorites ?? []).map((row) => (
+          {savedFavorites.map((row) => (
             <li key={row.key}>
               <button type="button" data-testid="favorite-row" className="tile flex w-full min-h-14 flex-col items-start bg-paper px-3 py-2 text-left" onClick={() => setOpen(row)}>
                 <span>{row.name}</span>
