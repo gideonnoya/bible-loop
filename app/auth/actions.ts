@@ -1,5 +1,6 @@
 "use server";
 
+import { allowSiteOrigin } from "@/lib/auth/trusted-origin";
 import { auth } from "@/lib/auth/server";
 import { redirect } from "next/navigation";
 
@@ -29,7 +30,12 @@ function explain(error: AuthFailure, fallback: string) {
   if (code === "email_not_confirmed") return "Confirm your email, then sign in.";
   if (code === "weak_password") return "Use a password of at least 8 characters.";
   if (code === "email_address_invalid") return "Enter a valid email.";
+  if (code === "invalid_origin") return "This site address is not allowed to sign in yet.";
   return safeAuthMessage(error?.message, fallback);
+}
+
+function invalidOrigin(error: AuthFailure) {
+  return (error?.code ?? "").toLowerCase() === "invalid_origin";
 }
 
 function emailError(email: string) {
@@ -46,7 +52,12 @@ export async function signInWithEmail(_prev: AuthFormState, formData: FormData):
   if (password.length < 8 || password.length > 128) return { error: "Enter a password of at least 8 characters." };
 
   try {
-    const { error } = await auth.signIn.email({ email, password });
+    await allowSiteOrigin();
+    let { error } = await auth.signIn.email({ email, password });
+    if (invalidOrigin(error)) {
+      await allowSiteOrigin();
+      ({ error } = await auth.signIn.email({ email, password }));
+    }
     if (error) return { error: explain(error, "Could not sign in. Try again.") };
   } catch {
     return { error: "Could not sign in. Try again." };
@@ -65,7 +76,12 @@ export async function signUpWithEmail(_prev: AuthFormState, formData: FormData):
   if (password.length < 8 || password.length > 128) return { error: "Use a password of at least 8 characters." };
 
   try {
-    const { data, error } = await auth.signUp.email({ name, email, password });
+    await allowSiteOrigin();
+    let { data, error } = await auth.signUp.email({ name, email, password });
+    if (invalidOrigin(error)) {
+      await allowSiteOrigin();
+      ({ data, error } = await auth.signUp.email({ name, email, password }));
+    }
     if (error) return { error: explain(error, "Could not create the account. Try again.") };
     const token = data && typeof data === "object" && "token" in data ? data.token : null;
     if (!token) return { message: "Account created. Check your email, then sign in." };
