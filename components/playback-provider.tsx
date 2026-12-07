@@ -22,14 +22,17 @@ import {
   type TranslationId,
   type VerseRef,
 } from "@/lib/bible";
-import { applyAppColor, DEFAULT_APP_COLOR, PAPER, parseColorSettings, parseHex, type ColorSettings } from "@/lib/color";
+import { authClient } from "@/lib/auth/client";
+import { applyAppColor, DEFAULT_APP_COLOR, DEFAULT_COLORS, PAPER, parseColorSettings, parseHex, type ColorSettings } from "@/lib/color";
 import {
   bookHasDownload,
   downloadAudioFile,
   enqueue,
   flushQueue,
   getAnonId,
+  loadSettings,
   saveLoopRequest,
+  saveSettings,
   writeColorsRaw,
   writeSession,
   type SessionSnapshot,
@@ -289,29 +292,73 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const segmentRef = useRef<Segment | null>(null);
   const tokenRef = useRef(0);
+  const settingsGeneration = useRef(0);
+  const colorSnapshot = useRef({ colors: state.colors, appColor: state.appColor, paperColor: state.paperColor });
+  const session = authClient.useSession();
+  const accountId = session.data?.user?.id ?? "";
+  const applyDefaultColors = useCallback(() => {
+    writeColorsRaw(DEFAULT_COLORS);
+    localStorage.setItem("bible-loop-app-color", DEFAULT_APP_COLOR);
+    localStorage.setItem("bible-loop-paper-color", PAPER);
+    setState((current) => ({
+      ...current,
+      colors: DEFAULT_COLORS,
+      appColor: DEFAULT_APP_COLOR,
+      paperColor: PAPER,
+    }));
+  }, []);
+
+  useEffect(() => {
+    colorSnapshot.current = { colors: state.colors, appColor: state.appColor, paperColor: state.paperColor };
+  }, [state.colors, state.appColor, state.paperColor]);
+
+  useEffect(() => {
+    if (!state.ready) return;
+    const generation = settingsGeneration.current;
+    let cancelled = false;
+    const snapshot = colorSnapshot.current;
+    void loadSettings().then(async (settings) => {
+      if (cancelled || generation !== settingsGeneration.current || !settings) return;
+      if (!settings.saved) {
+        const result = await saveSettings(snapshot);
+        if (cancelled || generation !== settingsGeneration.current) return;
+        if (result && result.saved === false) applyDefaultColors();
+        return;
+      }
+      const colors = parseColorSettings(settings.colors);
+      const appColor = parseHex(settings.appColor) ? settings.appColor : DEFAULT_APP_COLOR;
+      const paperColor = parseHex(settings.paperColor) ? settings.paperColor : PAPER;
+      writeColorsRaw(colors);
+      localStorage.setItem("bible-loop-app-color", appColor);
+      localStorage.setItem("bible-loop-paper-color", paperColor);
+      setState((current) => ({ ...current, colors, appColor, paperColor }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [state.ready, accountId, applyDefaultColors]);
   const refreshStats = useCallback(async () => {
-    if (!state.anonId) return;
-    const response = await fetch(`/api/stats?anonId=${state.anonId}`);
+    if (!state.ready) return;
+    const response = await fetch("/api/stats");
     if (!response.ok) return;
     const stats = (await response.json()) as StatsSnapshot;
     setState((current) => ({ ...current, stats }));
-  }, [state.anonId]);
+  }, [state.ready]);
 
   useEffect(() => {
     const onOnline = () => {
-      const id = stateRef.current.anonId;
-      if (id) void flushQueue(id).then(() => refreshStats());
+      if (!stateRef.current.ready) return;
+      void flushQueue().then(() => refreshStats());
     };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
   }, [refreshStats]);
 
   useEffect(() => {
-    if (!state.ready || !state.anonId) return;
-    const anonId = state.anonId;
+    if (!state.ready) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void fetch(`/api/stats?anonId=${anonId}`).then(async (response) => {
+      void fetch("/api/stats").then(async (response) => {
         if (!response.ok || cancelled) return;
         const stats = (await response.json()) as StatsSnapshot;
         if (!cancelled) setState((current) => ({ ...current, stats }));
@@ -321,7 +368,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [state.ready, state.anonId]);
+  }, [state.ready, accountId]);
 
   useEffect(() => {
     applyAppColor(state.appColor, state.paperColor);
@@ -373,9 +420,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       verseDuration: duration,
       completed,
     };
-    const anonId = stateRef.current.anonId;
-    if (!anonId) return;
-    void enqueue(anonId, { kind: "events", events: [event] }).then(() => refreshStats());
+    if (!stateRef.current.ready) return;
+    void enqueue({ kind: "events", events: [event] }).then(() => refreshStats());
   }, [refreshStats]);
 
   useEffect(() => {
@@ -485,10 +531,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         });
         navigator.mediaSession.playbackState = "playing";
       }
-      const anonId = stateRef.current.anonId;
-      if (anonId) {
-        if (finishedPass) void enqueue(anonId, { kind: "finish", configuration }).then(() => refreshStats());
-        void enqueue(anonId, { kind: "last", configuration, verse: step.verse });
+      if (stateRef.current.ready) {
+        if (finishedPass) void enqueue({ kind: "finish", configuration }).then(() => refreshStats());
+        void enqueue({ kind: "last", configuration, verse: step.verse });
       }
       setState((engine) => ({
         ...engine,
@@ -584,13 +629,13 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   const postedFinishes = useRef(0);
   useEffect(() => {
-    if (!state.anonId || state.finishSerial === postedFinishes.current) return;
+    if (!state.ready || state.finishSerial === postedFinishes.current) return;
     const count = state.finishSerial - postedFinishes.current;
     postedFinishes.current = state.finishSerial;
     for (let index = 0; index < count; index += 1) {
-      void enqueue(state.anonId, { kind: "finish", configuration: state.configuration }).then(() => refreshStats());
+      void enqueue({ kind: "finish", configuration: state.configuration }).then(() => refreshStats());
     }
-  }, [state.finishSerial, state.anonId, state.configuration, refreshStats]);
+  }, [state.finishSerial, state.ready, state.configuration, refreshStats]);
 
   useEffect(() => {
     if (audioRef.current) audioRef.current.playbackRate = state.speed;
@@ -832,9 +877,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       },
       saveCurrent: async (name, favorite) => {
         const current = state;
-        await saveLoopRequest(current.anonId, name, current.configuration, favorite);
-        if (current.anonId) {
-          await enqueue(current.anonId, {
+        await saveLoopRequest(name, current.configuration, favorite);
+        if (current.ready) {
+          await enqueue({
             kind: "last",
             configuration: current.configuration,
             verse: currentVerse(current.configuration, current.cursor),
@@ -845,7 +890,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       acceptShare: async (name) => {
         const prompt = state.sharePrompt;
         if (!prompt) return;
-        if (name) await saveLoopRequest(state.anonId, name, state.configuration, true);
+        if (name) await saveLoopRequest(name, state.configuration, true);
         applyConfiguration(prompt, true);
         stripLoopParam();
       },
@@ -939,21 +984,42 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       },
       setColors: (colors) => {
         writeColorsRaw(colors);
+        settingsGeneration.current += 1;
+        const generation = settingsGeneration.current;
+        const next = { colors, appColor: state.appColor, paperColor: state.paperColor };
+        void saveSettings(next).then((result) => {
+          if (generation !== settingsGeneration.current) return;
+          if (result && result.saved === false) applyDefaultColors();
+        });
         setState((current) => ({ ...current, colors }));
       },
       setAppColor: (hex) => {
         if (!parseHex(hex)) return;
         localStorage.setItem("bible-loop-app-color", hex);
+        settingsGeneration.current += 1;
+        const generation = settingsGeneration.current;
+        const next = { colors: state.colors, appColor: hex, paperColor: state.paperColor };
+        void saveSettings(next).then((result) => {
+          if (generation !== settingsGeneration.current) return;
+          if (result && result.saved === false) applyDefaultColors();
+        });
         setState((current) => ({ ...current, appColor: hex }));
       },
       setPaperColor: (hex) => {
         if (!parseHex(hex)) return;
         localStorage.setItem("bible-loop-paper-color", hex);
+        settingsGeneration.current += 1;
+        const generation = settingsGeneration.current;
+        const next = { colors: state.colors, appColor: state.appColor, paperColor: hex };
+        void saveSettings(next).then((result) => {
+          if (generation !== settingsGeneration.current) return;
+          if (result && result.saved === false) applyDefaultColors();
+        });
         setState((current) => ({ ...current, paperColor: hex }));
       },
       refreshStats,
     };
-  }, [applyConfiguration, refreshStats, state]);
+  }, [applyConfiguration, applyDefaultColors, refreshStats, state]);
 
   return (
     <PlaybackContext.Provider value={value}>

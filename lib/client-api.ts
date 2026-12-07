@@ -1,4 +1,5 @@
 import { TRANSLATIONS, bookByCode, type TranslationId, type VerseRef } from "./bible";
+import type { ColorSettings } from "./color";
 import type { LoopConfiguration } from "./configuration";
 import type { PlaybackEventInput } from "./events";
 import { chapterTiming } from "./timings";
@@ -63,8 +64,8 @@ export function writeColorsRaw(value: unknown) {
   localStorage.setItem(COLOR_KEY, JSON.stringify(value));
 }
 
-function headers(anonId: string) {
-  return { "content-type": "application/json", "x-anon-id": anonId };
+function requestHeaders() {
+  return { "content-type": "application/json" };
 }
 
 let memoryQueue: QueueItem[] | null = null;
@@ -86,19 +87,19 @@ function persistQueue() {
   localStorage.setItem(QUEUE_KEY, JSON.stringify(queue().slice(-200)));
 }
 
-export async function enqueue(anonId: string, item: QueueItem) {
+export async function enqueue(item: QueueItem) {
   queue().push(item);
   persistQueue();
-  await flushQueue(anonId);
+  await flushQueue();
 }
 
-export async function flushQueue(anonId: string) {
+export async function flushQueue() {
   if (flushing || typeof navigator === "undefined" || !navigator.onLine) return;
   flushing = true;
   let failed = false;
   try {
     while (queue().length > 0) {
-      const ok = await sendItem(anonId, queue()[0]);
+      const ok = await sendItem(queue()[0]);
       if (!ok) {
         failed = true;
         break;
@@ -112,14 +113,14 @@ export async function flushQueue(anonId: string) {
   } finally {
     flushing = false;
   }
-  if (!failed && queue().length > 0) await flushQueue(anonId);
+  if (!failed && queue().length > 0) await flushQueue();
 }
 
-async function sendItem(anonId: string, item: QueueItem) {
+async function sendItem(item: QueueItem) {
   if (item.kind === "events") {
     const response = await fetch("/api/events", {
       method: "POST",
-      headers: headers(anonId),
+      headers: requestHeaders(),
       body: JSON.stringify({ events: item.events }),
     });
     return response.ok;
@@ -127,47 +128,60 @@ async function sendItem(anonId: string, item: QueueItem) {
   if (item.kind === "finish") {
     const response = await fetch("/api/loops", {
       method: "POST",
-      headers: headers(anonId),
+      headers: requestHeaders(),
       body: JSON.stringify({ action: "finish", configuration: item.configuration }),
     });
     return response.ok;
   }
   const response = await fetch("/api/loops", {
     method: "POST",
-    headers: headers(anonId),
+    headers: requestHeaders(),
     body: JSON.stringify({ action: "last", configuration: item.configuration, verse: item.verse }),
   });
   return response.ok;
 }
 
-export async function saveLoopRequest(
-  anonId: string,
-  name: string,
-  configuration: LoopConfiguration,
-  favorite: boolean,
-) {
+export async function saveLoopRequest(name: string, configuration: LoopConfiguration, favorite: boolean) {
   const response = await fetch("/api/loops", {
     method: "POST",
-    headers: headers(anonId),
+    headers: requestHeaders(),
     body: JSON.stringify({ action: "save", name, configuration, favorite }),
   });
   if (!response.ok) throw new Error("Save failed.");
   return response.json() as Promise<{ id: string }>;
 }
 
-export async function setLoopFavoriteRequest(
-  anonId: string,
-  configuration: LoopConfiguration,
-  favorite: boolean,
-  name = "",
-) {
+export async function setLoopFavoriteRequest(configuration: LoopConfiguration, favorite: boolean, name = "") {
   const response = await fetch("/api/loops", {
     method: "POST",
-    headers: headers(anonId),
+    headers: requestHeaders(),
     body: JSON.stringify({ action: "favorite", name, configuration, favorite }),
   });
   if (!response.ok) throw new Error("Save failed.");
   return response.json() as Promise<{ id?: string; ok?: boolean }>;
+}
+
+export type PersonSettingsResponse = {
+  saved: boolean;
+  appColor: string;
+  paperColor: string;
+  colors: ColorSettings;
+};
+
+export async function loadSettings() {
+  const response = await fetch("/api/settings");
+  if (!response.ok) return null;
+  return response.json() as Promise<PersonSettingsResponse>;
+}
+
+export async function saveSettings(value: { appColor: string; paperColor: string; colors: ColorSettings }) {
+  const response = await fetch("/api/settings", {
+    method: "POST",
+    headers: requestHeaders(),
+    body: JSON.stringify(value),
+  });
+  if (!response.ok) return null;
+  return response.json() as Promise<PersonSettingsResponse>;
 }
 
 function audioRequest(fileset: string, file: string) {

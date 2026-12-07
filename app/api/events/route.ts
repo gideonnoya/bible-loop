@@ -1,13 +1,13 @@
 import { connection } from "next/server";
+import { currentActor, deviceRequired } from "@/lib/actor";
 import { isTranslationId } from "@/lib/bible";
 import { parseConfiguration } from "@/lib/configuration";
 import { insertEvents, type PlaybackEventInput } from "@/lib/db";
-import { anonRequired, readAnonId } from "@/lib/http";
 
 export async function POST(request: Request) {
   await connection();
-  const anonId = readAnonId(request);
-  if (!anonId) return anonRequired();
+  const actor = await currentActor();
+  if (!actor) return deviceRequired();
   const body = (await request.json().catch(() => null)) as { events?: unknown[] } | null;
   if (!body?.events || !Array.isArray(body.events) || body.events.length === 0 || body.events.length > 40) {
     return Response.json({ error: "Invalid events." }, { status: 400 });
@@ -38,6 +38,6 @@ export async function POST(request: Request) {
       completed: Boolean(event.completed),
     });
   }
-  await insertEvents(anonId, events);
+  await insertEvents(actor, events);
   return Response.json({ ok: true });
 }

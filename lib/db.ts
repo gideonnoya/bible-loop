@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { neon, type NeonQueryFunctionInTransaction, type NeonQueryInTransaction } from "@neondatabase/serverless";
 import { bookName, formatRef, verseKey, type VerseRef } from "./bible";
 import {
   configurationKey,
@@ -6,9 +6,15 @@ import {
   parseConfiguration,
   type LoopConfiguration,
 } from "./configuration";
+import { isUuid, type Actor } from "./device";
 import type { PlaybackEventInput } from "./events";
 
-export type { PlaybackEventInput };
+export type { Actor, PlaybackEventInput };
+
+type Tx = NeonQueryFunctionInTransaction<false, false>;
+type Row = Record<string, unknown>;
+
+const PERSON_TABLES = ["playback_events", "saved_loops", "loop_finishes", "last_listened", "person_settings"] as const;
 
 let schema: Promise<void> | null = null;
 
@@ -70,6 +76,204 @@ async function migrate() {
     verse_num integer,
     updated_at timestamptz NOT NULL DEFAULT now()
   )`;
+  await sql`ALTER TABLE playback_events ADD COLUMN IF NOT EXISTS user_id uuid`;
+  await sql`ALTER TABLE saved_loops ADD COLUMN IF NOT EXISTS user_id uuid`;
+  await sql`ALTER TABLE loop_finishes ADD COLUMN IF NOT EXISTS user_id uuid`;
+  await sql`ALTER TABLE last_listened ADD COLUMN IF NOT EXISTS user_id uuid`;
+  await sql`CREATE INDEX IF NOT EXISTS playback_events_user_idx ON playback_events (user_id)`;
+  await sql`CREATE INDEX IF NOT EXISTS saved_loops_user_idx ON saved_loops (user_id)`;
+  await sql`CREATE INDEX IF NOT EXISTS loop_finishes_user_idx ON loop_finishes (user_id)`;
+  await sql`CREATE INDEX IF NOT EXISTS last_listened_user_idx ON last_listened (user_id)`;
+  await sql`CREATE TABLE IF NOT EXISTS person_settings (
+    anon_id uuid PRIMARY KEY,
+    user_id uuid,
+    app_color text NOT NULL,
+    paper_color text NOT NULL,
+    colors jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`;
+  await sql`CREATE INDEX IF NOT EXISTS person_settings_user_idx ON person_settings (user_id)`;
+  await sql`DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bible_loop_app') THEN
+        CREATE ROLE bible_loop_app NOLOGIN NOBYPASSRLS;
+      END IF;
+    END
+    $$`;
+  await sql`ALTER ROLE bible_loop_app NOLOGIN NOBYPASSRLS`;
+  await sql`GRANT bible_loop_app TO CURRENT_USER`;
+  await sql`GRANT USAGE ON SCHEMA public TO bible_loop_app`;
+  await sql`CREATE OR REPLACE FUNCTION public.bible_loop_actor_user()
+    RETURNS uuid
+    LANGUAGE sql
+    STABLE
+    AS $$
+      SELECT NULLIF(current_setting('app.user_id', true), '')::uuid
+    $$`;
+  await sql`CREATE OR REPLACE FUNCTION public.bible_loop_actor_anon()
+    RETURNS uuid
+    LANGUAGE sql
+    STABLE
+    AS $$
+      SELECT NULLIF(current_setting('app.anon_id', true), '')::uuid
+    $$`;
+  await sql`CREATE OR REPLACE FUNCTION public.bible_loop_visible(row_user uuid, row_anon uuid)
+    RETURNS boolean
+    LANGUAGE sql
+    STABLE
+    AS $$
+      SELECT CASE
+        WHEN public.bible_loop_actor_user() IS NOT NULL THEN row_user = public.bible_loop_actor_user()
+        ELSE row_user IS NULL AND row_anon = public.bible_loop_actor_anon()
+      END
+    $$`;
+  await sql`CREATE OR REPLACE FUNCTION public.bible_loop_writable(row_user uuid, row_anon uuid)
+    RETURNS boolean
+    LANGUAGE sql
+    STABLE
+    AS $$
+      SELECT CASE
+        WHEN public.bible_loop_actor_user() IS NOT NULL THEN
+          row_user = public.bible_loop_actor_user() AND row_anon = public.bible_loop_actor_anon()
+        ELSE
+          row_user IS NULL AND row_anon = public.bible_loop_actor_anon()
+      END
+    $$`;
+  await sql`CREATE OR REPLACE FUNCTION public.bible_loop_claim()
+    RETURNS void
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+    DECLARE
+      uid uuid := public.bible_loop_actor_user();
+      aid uuid := public.bible_loop_actor_anon();
+    BEGIN
+      IF uid IS NULL OR aid IS NULL THEN
+        RETURN;
+      END IF;
+      UPDATE playback_events SET user_id = uid WHERE anon_id = aid AND user_id IS NULL;
+      UPDATE saved_loops SET user_id = uid WHERE anon_id = aid AND user_id IS NULL;
+      UPDATE loop_finishes SET user_id = uid WHERE anon_id = aid AND user_id IS NULL;
+      UPDATE last_listened SET user_id = uid WHERE anon_id = aid AND user_id IS NULL;
+      UPDATE person_settings SET user_id = uid WHERE anon_id = aid AND user_id IS NULL;
+    END;
+    $$`;
+  await sql`CREATE OR REPLACE FUNCTION public.bible_loop_save_settings(next_app text, next_paper text, next_colors jsonb)
+    RETURNS boolean
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+    DECLARE
+      uid uuid := public.bible_loop_actor_user();
+      aid uuid := public.bible_loop_actor_anon();
+      wrote boolean;
+    BEGIN
+      IF aid IS NULL THEN
+        RAISE EXCEPTION 'missing device';
+      END IF;
+      WITH changed AS (
+        INSERT INTO person_settings (anon_id, user_id, app_color, paper_color, colors)
+        VALUES (aid, uid, next_app, next_paper, next_colors)
+        ON CONFLICT (anon_id) DO UPDATE SET
+          user_id = COALESCE(person_settings.user_id, EXCLUDED.user_id),
+          app_color = EXCLUDED.app_color,
+          paper_color = EXCLUDED.paper_color,
+          colors = EXCLUDED.colors,
+          updated_at = now()
+        WHERE person_settings.user_id IS NULL OR person_settings.user_id = uid
+        RETURNING 1
+      )
+      SELECT EXISTS (SELECT 1 FROM changed) INTO wrote;
+      RETURN wrote;
+    END;
+    $$`;
+  await sql`CREATE OR REPLACE FUNCTION public.bible_loop_touch_last(
+      config_key text,
+      config jsonb,
+      next_book text,
+      next_chapter integer,
+      next_verse integer
+    )
+    RETURNS void
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+    DECLARE
+      uid uuid := public.bible_loop_actor_user();
+      aid uuid := public.bible_loop_actor_anon();
+      saved uuid;
+    BEGIN
+      IF aid IS NULL THEN
+        RAISE EXCEPTION 'missing device';
+      END IF;
+      SELECT id INTO saved FROM saved_loops
+        WHERE configuration_key = config_key
+          AND (
+            (uid IS NOT NULL AND user_id = uid)
+            OR (uid IS NULL AND user_id IS NULL AND anon_id = aid)
+          )
+        ORDER BY created_at DESC
+        LIMIT 1;
+      INSERT INTO last_listened (
+        anon_id, user_id, configuration_key, configuration, saved_loop_id,
+        verse_book, verse_chapter, verse_num, updated_at
+      ) VALUES (
+        aid, uid, config_key, config, saved, next_book, next_chapter, next_verse, now()
+      )
+      ON CONFLICT (anon_id) DO UPDATE SET
+        user_id = COALESCE(last_listened.user_id, EXCLUDED.user_id),
+        configuration_key = EXCLUDED.configuration_key,
+        configuration = EXCLUDED.configuration,
+        saved_loop_id = EXCLUDED.saved_loop_id,
+        verse_book = EXCLUDED.verse_book,
+        verse_chapter = EXCLUDED.verse_chapter,
+        verse_num = EXCLUDED.verse_num,
+        updated_at = now()
+      WHERE last_listened.user_id IS NULL OR last_listened.user_id = uid;
+    END;
+    $$`;
+  await sql`CREATE OR REPLACE FUNCTION public.bible_loop_discover(lim integer)
+    RETURNS TABLE(configuration_key text, configuration jsonb, seconds double precision)
+    LANGUAGE sql
+    STABLE
+    SECURITY DEFINER
+    SET search_path = public
+    AS $$
+      SELECT playback_events.configuration_key,
+        (array_agg(playback_events.configuration ORDER BY playback_events.played_at DESC))[1],
+        coalesce(sum(playback_events.heard_seconds), 0)::float8
+      FROM playback_events
+      GROUP BY playback_events.configuration_key
+      ORDER BY 3 DESC
+      LIMIT least(greatest(lim, 0), 20)
+    $$`;
+  for (const table of PERSON_TABLES) {
+    await sql.query(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
+    await sql.query(`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`);
+    await sql.query(`DROP POLICY IF EXISTS bible_loop_owner ON ${table}`);
+    await sql.query(
+      `CREATE POLICY bible_loop_owner ON ${table} FOR ALL USING (public.bible_loop_visible(user_id, anon_id)) WITH CHECK (public.bible_loop_writable(user_id, anon_id))`,
+    );
+    await sql.query(`REVOKE ALL ON TABLE ${table} FROM PUBLIC`);
+    await sql.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE ${table} TO bible_loop_app`);
+  }
+  const functions = [
+    "public.bible_loop_actor_user()",
+    "public.bible_loop_actor_anon()",
+    "public.bible_loop_visible(uuid, uuid)",
+    "public.bible_loop_writable(uuid, uuid)",
+    "public.bible_loop_claim()",
+    "public.bible_loop_save_settings(text, text, jsonb)",
+    "public.bible_loop_touch_last(text, jsonb, text, integer, integer)",
+    "public.bible_loop_discover(integer)",
+  ];
+  for (const fn of functions) {
+    await sql.query(`REVOKE ALL ON FUNCTION ${fn} FROM PUBLIC`);
+    await sql.query(`GRANT EXECUTE ON FUNCTION ${fn} TO bible_loop_app`);
+  }
 }
 
 function loopIdentity(configuration: LoopConfiguration | null, fallback: string) {
@@ -82,135 +286,161 @@ function asConfiguration(value: unknown) {
   return parseConfiguration(value);
 }
 
-export async function insertEvents(anonId: string, events: PlaybackEventInput[]) {
-  const sql = database();
+async function withActor(actor: Actor, work: (tx: Tx) => NeonQueryInTransaction[]) {
+  if (!isUuid(actor.anonId) || (actor.userId !== null && !isUuid(actor.userId))) {
+    throw new Error("Missing device.");
+  }
   await ensureSchema();
+  const sql = database();
+  const userId = actor.userId ?? "";
+  const anonId = actor.anonId;
+  const results = await sql.transaction((tx) => [
+    tx`SELECT set_config('app.user_id', ${userId}, true)`,
+    tx`SELECT set_config('app.anon_id', ${anonId}, true)`,
+    tx`SELECT set_config('role', 'bible_loop_app', true)`,
+    tx`SELECT public.bible_loop_claim()`,
+    ...work(tx),
+  ]);
+  return results.slice(4) as Row[][];
+}
+
+export async function insertEvents(actor: Actor, events: PlaybackEventInput[]) {
+  const pending: { event: PlaybackEventInput; heard: number; duration: number; key: string }[] = [];
   for (const event of events) {
     const duration = Math.max(event.verseDuration, 0.001);
     const heard = Math.max(0, Math.min(event.heardSeconds, duration));
     if (heard <= 0) continue;
-    const key = configurationKey(event.configuration);
-    await sql`INSERT INTO playback_events (
-      anon_id, book, chapter, verse, translation, configuration_key, configuration,
-      heard_seconds, verse_duration, completed
-    ) VALUES (
-      ${anonId}::uuid,
-      ${event.book},
-      ${event.chapter},
-      ${event.verse},
-      ${event.translation},
-      ${key},
-      ${JSON.stringify(event.configuration)}::jsonb,
-      ${heard},
-      ${duration},
-      ${event.completed}
-    )`;
+    pending.push({ event, heard, duration, key: configurationKey(event.configuration) });
   }
+  if (pending.length === 0) return;
+  const userId = actor.userId;
+  const anonId = actor.anonId;
+  await withActor(actor, (tx) =>
+    pending.map(
+      (row) => tx`INSERT INTO playback_events (
+        anon_id, user_id, book, chapter, verse, translation, configuration_key, configuration,
+        heard_seconds, verse_duration, completed
+      ) VALUES (
+        ${anonId}::uuid,
+        ${userId}::uuid,
+        ${row.event.book},
+        ${row.event.chapter},
+        ${row.event.verse},
+        ${row.event.translation},
+        ${row.key},
+        ${JSON.stringify(row.event.configuration)}::jsonb,
+        ${row.heard},
+        ${row.duration},
+        ${row.event.completed}
+      )`,
+    ),
+  );
 }
 
-export async function insertFinish(anonId: string, configuration: LoopConfiguration) {
-  const sql = database();
-  await ensureSchema();
+export async function insertFinish(actor: Actor, configuration: LoopConfiguration) {
   const key = configurationKey(configuration);
-  const saved = await sql`SELECT id FROM saved_loops
-    WHERE anon_id = ${anonId}::uuid AND configuration_key = ${key}
-    ORDER BY created_at DESC LIMIT 1`;
-  const savedId = saved[0]?.id ? String(saved[0].id) : null;
-  await sql`INSERT INTO loop_finishes (anon_id, configuration_key, configuration, saved_loop_id)
-    VALUES (
-      ${anonId}::uuid,
-      ${key},
-      ${JSON.stringify(configuration)}::jsonb,
-      ${savedId}::uuid
-    )`;
+  const userId = actor.userId;
+  const anonId = actor.anonId;
+  await withActor(actor, (tx) => [
+    tx`INSERT INTO loop_finishes (anon_id, user_id, configuration_key, configuration, saved_loop_id)
+      SELECT ${anonId}::uuid, ${userId}::uuid, ${key}, ${JSON.stringify(configuration)}::jsonb, (
+        SELECT id FROM saved_loops
+        WHERE configuration_key = ${key}
+          AND (
+            (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+            OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+          )
+        ORDER BY created_at DESC
+        LIMIT 1
+      )`,
+  ]);
 }
 
-export async function saveLoop(
-  anonId: string,
-  name: string,
-  configuration: LoopConfiguration,
-  favorite: boolean,
-) {
-  const sql = database();
-  await ensureSchema();
+export async function saveLoop(actor: Actor, name: string, configuration: LoopConfiguration, favorite: boolean) {
   const key = configurationKey(configuration);
-  const rows = await sql`INSERT INTO saved_loops (anon_id, name, configuration_key, configuration, favorite)
-    VALUES (
-      ${anonId}::uuid,
-      ${name},
-      ${key},
-      ${JSON.stringify(configuration)}::jsonb,
-      ${favorite}
-    )
-    RETURNING id`;
+  const userId = actor.userId;
+  const anonId = actor.anonId;
+  const [rows] = await withActor(actor, (tx) => [
+    tx`INSERT INTO saved_loops (anon_id, user_id, name, configuration_key, configuration, favorite)
+      VALUES (
+        ${anonId}::uuid,
+        ${userId}::uuid,
+        ${name},
+        ${key},
+        ${JSON.stringify(configuration)}::jsonb,
+        ${favorite}
+      )
+      RETURNING id`,
+  ]);
   return { id: String(rows[0].id) };
 }
 
-export async function setLoopFavorite(
-  anonId: string,
-  name: string,
-  configuration: LoopConfiguration,
-  favorite: boolean,
-) {
-  const sql = database();
-  await ensureSchema();
+export async function setLoopFavorite(actor: Actor, name: string, configuration: LoopConfiguration, favorite: boolean) {
   const key = configurationKey(configuration);
+  const userId = actor.userId;
+  const anonId = actor.anonId;
   if (!favorite) {
-    await sql`UPDATE saved_loops SET favorite = false
-      WHERE anon_id = ${anonId}::uuid AND configuration_key = ${key}`;
+    await withActor(actor, (tx) => [
+      tx`UPDATE saved_loops SET favorite = false
+        WHERE anon_id = ${anonId}::uuid
+          AND configuration_key = ${key}
+          AND (
+            (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+            OR (${userId}::uuid IS NULL AND user_id IS NULL)
+          )`,
+    ]);
     return { ok: true };
   }
-  const existing = await sql`SELECT id FROM saved_loops
-    WHERE anon_id = ${anonId}::uuid AND configuration_key = ${key}
-    ORDER BY created_at DESC LIMIT 1`;
-  if (existing[0]?.id) {
-    await sql`UPDATE saved_loops
-      SET favorite = true, name = ${name}
-      WHERE anon_id = ${anonId}::uuid AND configuration_key = ${key}`;
-    return { id: String(existing[0].id) };
-  }
-  return saveLoop(anonId, name, configuration, true);
+  const [rows] = await withActor(actor, (tx) => [
+    tx`WITH updated AS (
+        UPDATE saved_loops
+        SET favorite = true, name = ${name}
+        WHERE anon_id = ${anonId}::uuid
+          AND configuration_key = ${key}
+          AND (
+            (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+            OR (${userId}::uuid IS NULL AND user_id IS NULL)
+          )
+        RETURNING id
+      ),
+      inserted AS (
+        INSERT INTO saved_loops (anon_id, user_id, name, configuration_key, configuration, favorite)
+        SELECT ${anonId}::uuid, ${userId}::uuid, ${name}, ${key}, ${JSON.stringify(configuration)}::jsonb, true
+        WHERE NOT EXISTS (SELECT 1 FROM updated)
+        RETURNING id
+      )
+      SELECT id FROM updated
+      UNION ALL
+      SELECT id FROM inserted`,
+  ]);
+  return { id: rows[0]?.id ? String(rows[0].id) : undefined };
 }
 
-export async function touchLastListened(
-  anonId: string,
-  configuration: LoopConfiguration,
-  verse: VerseRef | null,
-) {
-  const sql = database();
-  await ensureSchema();
+export async function touchLastListened(actor: Actor, configuration: LoopConfiguration, verse: VerseRef | null) {
   const key = configurationKey(configuration);
-  const saved = await sql`SELECT id FROM saved_loops
-    WHERE anon_id = ${anonId}::uuid AND configuration_key = ${key}
-    ORDER BY created_at DESC LIMIT 1`;
-  const savedId = saved[0]?.id ? String(saved[0].id) : null;
-  await sql`INSERT INTO last_listened (
-    anon_id, configuration_key, configuration, saved_loop_id, verse_book, verse_chapter, verse_num, updated_at
-  ) VALUES (
-    ${anonId}::uuid,
-    ${key},
-    ${JSON.stringify(configuration)}::jsonb,
-    ${savedId}::uuid,
-    ${verse?.book ?? null},
-    ${verse?.chapter ?? null},
-    ${verse?.verse ?? null},
-    now()
-  )
-  ON CONFLICT (anon_id) DO UPDATE SET
-    configuration_key = EXCLUDED.configuration_key,
-    configuration = EXCLUDED.configuration,
-    saved_loop_id = EXCLUDED.saved_loop_id,
-    verse_book = EXCLUDED.verse_book,
-    verse_chapter = EXCLUDED.verse_chapter,
-    verse_num = EXCLUDED.verse_num,
-    updated_at = now()`;
+  await withActor(actor, (tx) => [
+    tx`SELECT public.bible_loop_touch_last(
+      ${key},
+      ${JSON.stringify(configuration)}::jsonb,
+      ${verse?.book ?? null},
+      ${verse?.chapter ?? null},
+      ${verse?.verse ?? null}
+    )`,
+  ]);
 }
 
-export async function loopHasFinish(anonId: string, key: string) {
-  const sql = database();
-  await ensureSchema();
-  const rows = await sql`SELECT 1 FROM loop_finishes
-    WHERE anon_id = ${anonId}::uuid AND configuration_key = ${key} LIMIT 1`;
+export async function loopHasFinish(actor: Actor, key: string) {
+  const userId = actor.userId;
+  const anonId = actor.anonId;
+  const [rows] = await withActor(actor, (tx) => [
+    tx`SELECT 1 FROM loop_finishes
+      WHERE configuration_key = ${key}
+        AND (
+          (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+          OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+        )
+      LIMIT 1`,
+  ]);
   return rows.length > 0;
 }
 
@@ -223,15 +453,37 @@ function addExposure(map: Map<string, Exposure>, key: string, plays: number, sec
   map.set(key, current);
 }
 
-export async function statsFor(anonId: string) {
-  const sql = database();
-  await ensureSchema();
-  const rows = await sql`SELECT book, chapter, verse,
-      count(*) FILTER (WHERE completed)::int AS plays,
-      coalesce(sum(heard_seconds), 0)::float AS seconds
-    FROM playback_events
-    WHERE anon_id = ${anonId}::uuid
-    GROUP BY book, chapter, verse`;
+export async function statsFor(actor: Actor) {
+  const userId = actor.userId;
+  const anonId = actor.anonId;
+  const [rows, loopRows, nameRows] = await withActor(actor, (tx) => [
+    tx`SELECT book, chapter, verse,
+        count(*) FILTER (WHERE completed)::int AS plays,
+        coalesce(sum(heard_seconds), 0)::float AS seconds
+      FROM playback_events
+      WHERE (
+        (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+        OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+      )
+      GROUP BY book, chapter, verse`,
+    tx`SELECT configuration_key,
+        (array_agg(configuration ORDER BY played_at DESC))[1] AS configuration,
+        coalesce(sum(heard_seconds), 0)::float AS seconds
+      FROM playback_events
+      WHERE (
+        (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+        OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+      )
+      GROUP BY configuration_key
+      ORDER BY seconds DESC
+      LIMIT 1`,
+    tx`SELECT name, configuration_key, configuration FROM saved_loops
+      WHERE (
+        (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+        OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+      )
+      ORDER BY created_at DESC`,
+  ]);
   const verses: Record<string, Exposure> = {};
   const chapters = new Map<string, Exposure>();
   const books = new Map<string, Exposure>();
@@ -251,24 +503,18 @@ export async function statsFor(anonId: string) {
   const mostVerse = topEntry(verseEntries);
   const mostChapter = topEntry([...chapters.entries()]);
   const mostBook = topEntry([...books.entries()]);
-  const loopRows = await sql`SELECT configuration_key,
-      (array_agg(configuration ORDER BY played_at DESC))[1] AS configuration,
-      coalesce(sum(heard_seconds), 0)::float AS seconds
-    FROM playback_events
-    WHERE anon_id = ${anonId}::uuid
-    GROUP BY configuration_key
-    ORDER BY seconds DESC
-    LIMIT 1`;
   let favoriteLoop = null;
   if (loopRows[0]) {
     const configuration = asConfiguration(loopRows[0].configuration);
     if (configuration) {
-      const names = await sql`SELECT name FROM saved_loops
-        WHERE anon_id = ${anonId}::uuid AND configuration_key = ${String(loopRows[0].configuration_key)}
-        ORDER BY created_at DESC LIMIT 1`;
+      const key = loopIdentity(configuration, String(loopRows[0].configuration_key));
+      const named = nameRows.find((row) => {
+        const saved = asConfiguration(row.configuration);
+        return loopIdentity(saved, String(row.configuration_key)) === key;
+      });
       favoriteLoop = {
-        key: String(loopRows[0].configuration_key),
-        name: names[0]?.name ? String(names[0].name) : loopLabel(configuration),
+        key,
+        name: named?.name ? String(named.name) : loopLabel(configuration),
         seconds: Number(loopRows[0].seconds) || 0,
         configuration,
       };
@@ -276,12 +522,8 @@ export async function statsFor(anonId: string) {
   }
   return {
     totalSeconds,
-    mostVerse: mostVerse
-      ? describeVerse(mostVerse.key, mostVerse.exposure)
-      : null,
-    mostChapter: mostChapter
-      ? describeChapter(mostChapter.key, mostChapter.exposure)
-      : null,
+    mostVerse: mostVerse ? describeVerse(mostVerse.key, mostVerse.exposure) : null,
+    mostChapter: mostChapter ? describeChapter(mostChapter.key, mostChapter.exposure) : null,
     mostBook: mostBook ? describeBook(mostBook.key, mostBook.exposure) : null,
     favoriteLoop,
     maxPlays: {
@@ -320,16 +562,22 @@ function describeBook(key: string, exposure: Exposure) {
   return { book: key, label: bookName(key), ...exposure };
 }
 
-export async function exposureFor(anonId: string, book: string, chapter: number, verse: number) {
-  const sql = database();
-  await ensureSchema();
-  const rows = await sql`SELECT translation,
-      count(*) FILTER (WHERE completed)::int AS plays,
-      coalesce(sum(heard_seconds), 0)::float AS seconds,
-      max(played_at) AS last_played_at
-    FROM playback_events
-    WHERE anon_id = ${anonId}::uuid AND book = ${book} AND chapter = ${chapter} AND verse = ${verse}
-    GROUP BY translation`;
+export async function exposureFor(actor: Actor, book: string, chapter: number, verse: number) {
+  const userId = actor.userId;
+  const anonId = actor.anonId;
+  const [rows] = await withActor(actor, (tx) => [
+    tx`SELECT translation,
+        count(*) FILTER (WHERE completed)::int AS plays,
+        coalesce(sum(heard_seconds), 0)::float AS seconds,
+        max(played_at) AS last_played_at
+      FROM playback_events
+      WHERE book = ${book} AND chapter = ${chapter} AND verse = ${verse}
+        AND (
+          (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+          OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+        )
+      GROUP BY translation`,
+  ]);
   const byTranslation: Record<string, Exposure> = {};
   let plays = 0;
   let seconds = 0;
@@ -356,22 +604,49 @@ export type LoopRow = {
   favorite: boolean;
 };
 
-export async function listLoops(anonId: string) {
-  const sql = database();
-  await ensureSchema();
-  const finishes = await sql`SELECT configuration_key,
-      (array_agg(configuration ORDER BY finished_at DESC))[1] AS configuration,
-      max(finished_at) AS last_finished,
-      count(*)::int AS finishes
-    FROM loop_finishes
-    WHERE anon_id = ${anonId}::uuid
-    GROUP BY configuration_key`;
-  const saved = await sql`SELECT id, name, configuration_key, configuration, favorite, created_at
-    FROM saved_loops WHERE anon_id = ${anonId}::uuid ORDER BY created_at DESC`;
-  const secondsRows = await sql`SELECT configuration_key,
-      (array_agg(configuration ORDER BY played_at DESC))[1] AS configuration,
-      coalesce(sum(heard_seconds), 0)::float AS seconds
-    FROM playback_events WHERE anon_id = ${anonId}::uuid GROUP BY configuration_key`;
+export async function listLoops(actor: Actor) {
+  const userId = actor.userId;
+  const anonId = actor.anonId;
+  const [finishes, saved, secondsRows, lastRows] = await withActor(actor, (tx) => [
+    tx`SELECT configuration_key,
+        (array_agg(configuration ORDER BY finished_at DESC))[1] AS configuration,
+        max(finished_at) AS last_finished,
+        count(*)::int AS finishes
+      FROM loop_finishes
+      WHERE (
+        (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+        OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+      )
+      GROUP BY configuration_key`,
+    tx`SELECT id, name, configuration_key, configuration, favorite, created_at
+      FROM saved_loops
+      WHERE (
+        (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+        OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+      )
+      ORDER BY created_at DESC`,
+    tx`SELECT configuration_key,
+        (array_agg(configuration ORDER BY played_at DESC))[1] AS configuration,
+        coalesce(sum(heard_seconds), 0)::float AS seconds
+      FROM playback_events
+      WHERE (
+        (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+        OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+      )
+      GROUP BY configuration_key`,
+    tx`SELECT configuration_key, configuration, saved_loop_id, updated_at
+      FROM last_listened
+      WHERE (
+        (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+        OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+      )
+      ORDER BY updated_at DESC
+      LIMIT 1`,
+  ]);
+  return assembleLoops(finishes, saved, secondsRows, lastRows);
+}
+
+function assembleLoops(finishes: Row[], saved: Row[], secondsRows: Row[], lastRows: Row[]) {
   const seconds = new Map<string, number>();
   for (const row of secondsRows) {
     const configuration = asConfiguration(row.configuration);
@@ -441,8 +716,6 @@ export async function listLoops(anonId: string) {
       favorite: true,
     });
   }
-  const lastRows = await sql`SELECT configuration_key, configuration, saved_loop_id, updated_at
-    FROM last_listened WHERE anon_id = ${anonId}::uuid`;
   let lastListened: LoopRow | null = null;
   if (lastRows[0]) {
     const configuration = asConfiguration(lastRows[0].configuration);
@@ -465,27 +738,18 @@ export async function listLoops(anonId: string) {
   return { finished, favorites, lastListened };
 }
 
-export async function discover(limit = 5) {
-  const sql = database();
-  await ensureSchema();
-  const rows = await sql`SELECT configuration_key,
-      (array_agg(configuration ORDER BY played_at DESC))[1] AS configuration,
-      coalesce(sum(heard_seconds), 0)::float AS seconds
-    FROM playback_events
-    GROUP BY configuration_key
-    ORDER BY seconds DESC
-    LIMIT ${limit}`;
+export async function discover(actor: Actor, limit = 5) {
+  const bounded = Math.max(0, Math.min(20, Math.trunc(limit)));
+  const [rows] = await withActor(actor, (tx) => [
+    tx`SELECT configuration_key, configuration, seconds FROM public.bible_loop_discover(${bounded}::int)`,
+  ]);
   const items = [];
   for (const row of rows) {
     const configuration = asConfiguration(row.configuration);
     if (!configuration) continue;
-    const key = String(row.configuration_key);
-    const names = await sql`SELECT name FROM saved_loops
-      WHERE configuration_key = ${key}
-      ORDER BY created_at DESC LIMIT 1`;
     items.push({
-      key,
-      name: names[0]?.name ? String(names[0].name) : loopLabel(configuration),
+      key: String(row.configuration_key),
+      name: loopLabel(configuration),
       seconds: Number(row.seconds) || 0,
       configuration,
     });
@@ -497,16 +761,41 @@ function sameLoop(configuration: LoopConfiguration | null, storedKey: string, ke
   return loopIdentity(configuration, storedKey) === key || storedKey === key;
 }
 
-export async function loopStats(anonId: string, key: string) {
-  const sql = database();
-  await ensureSchema();
-  const eventGroups = await sql`SELECT configuration_key,
-      (array_agg(configuration ORDER BY played_at DESC))[1] AS configuration,
-      coalesce(sum(heard_seconds), 0)::float AS seconds,
-      count(*) FILTER (WHERE completed)::int AS plays
-    FROM playback_events
-    WHERE anon_id = ${anonId}::uuid
-    GROUP BY configuration_key`;
+export async function loopStats(actor: Actor, key: string) {
+  const userId = actor.userId;
+  const anonId = actor.anonId;
+  const [eventGroups, finishGroups, verseGroups] = await withActor(actor, (tx) => [
+    tx`SELECT configuration_key,
+        (array_agg(configuration ORDER BY played_at DESC))[1] AS configuration,
+        coalesce(sum(heard_seconds), 0)::float AS seconds,
+        count(*) FILTER (WHERE completed)::int AS plays
+      FROM playback_events
+      WHERE (
+        (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+        OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+      )
+      GROUP BY configuration_key`,
+    tx`SELECT configuration_key,
+        (array_agg(configuration ORDER BY finished_at DESC))[1] AS configuration,
+        count(*)::int AS finishes,
+        max(finished_at) AS last_finished
+      FROM loop_finishes
+      WHERE (
+        (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+        OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+      )
+      GROUP BY configuration_key`,
+    tx`SELECT configuration_key,
+        (array_agg(configuration ORDER BY played_at DESC))[1] AS configuration,
+        book, chapter, verse,
+        count(*) FILTER (WHERE completed)::int AS plays
+      FROM playback_events
+      WHERE (
+        (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+        OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+      )
+      GROUP BY configuration_key, book, chapter, verse`,
+  ]);
   let seconds = 0;
   let plays = 0;
   for (const row of eventGroups) {
@@ -515,13 +804,6 @@ export async function loopStats(anonId: string, key: string) {
     seconds += Number(row.seconds) || 0;
     plays += Number(row.plays) || 0;
   }
-  const finishGroups = await sql`SELECT configuration_key,
-      (array_agg(configuration ORDER BY finished_at DESC))[1] AS configuration,
-      count(*)::int AS finishes,
-      max(finished_at) AS last_finished
-    FROM loop_finishes
-    WHERE anon_id = ${anonId}::uuid
-    GROUP BY configuration_key`;
   let finishes = 0;
   let lastFinished: string | null = null;
   for (const row of finishGroups) {
@@ -531,13 +813,6 @@ export async function loopStats(anonId: string, key: string) {
     const last = row.last_finished ? new Date(String(row.last_finished)).toISOString() : null;
     if (last && (!lastFinished || last > lastFinished)) lastFinished = last;
   }
-  const verseGroups = await sql`SELECT configuration_key,
-      (array_agg(configuration ORDER BY played_at DESC))[1] AS configuration,
-      book, chapter, verse,
-      count(*) FILTER (WHERE completed)::int AS plays
-    FROM playback_events
-    WHERE anon_id = ${anonId}::uuid
-    GROUP BY configuration_key, book, chapter, verse`;
   let top: { book: string; chapter: number; verse: number; plays: number } | null = null;
   const versePlays = new Map<string, { book: string; chapter: number; verse: number; plays: number }>();
   for (const row of verseGroups) {
@@ -561,4 +836,42 @@ export async function loopStats(anonId: string, key: string) {
     lastFinished,
     mostVerse: top ? formatRef(top) : null,
   };
+}
+
+export type StoredSettings = {
+  appColor: string;
+  paperColor: string;
+  colors: unknown;
+};
+
+export async function readSettings(actor: Actor): Promise<StoredSettings | null> {
+  const userId = actor.userId;
+  const anonId = actor.anonId;
+  const [rows] = await withActor(actor, (tx) => [
+    tx`SELECT app_color, paper_color, colors FROM person_settings
+      WHERE (
+        (${userId}::uuid IS NOT NULL AND user_id = ${userId}::uuid)
+        OR (${userId}::uuid IS NULL AND user_id IS NULL AND anon_id = ${anonId}::uuid)
+      )
+      ORDER BY updated_at DESC
+      LIMIT 1`,
+  ]);
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    appColor: String(row.app_color),
+    paperColor: String(row.paper_color),
+    colors: row.colors,
+  };
+}
+
+export async function writeSettings(actor: Actor, appColor: string, paperColor: string, colors: unknown) {
+  const [rows] = await withActor(actor, (tx) => [
+    tx`SELECT public.bible_loop_save_settings(
+      ${appColor},
+      ${paperColor},
+      ${JSON.stringify(colors)}::jsonb
+    ) AS saved`,
+  ]);
+  return Boolean(rows[0]?.saved);
 }

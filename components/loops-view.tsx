@@ -4,6 +4,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as Select from "@radix-ui/react-select";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { authClient } from "@/lib/auth/client";
 import { setLoopFavoriteRequest } from "@/lib/client-api";
 import { configurationKey, encodeLoop, type LoopConfiguration } from "@/lib/configuration";
 import { formatListeningTime, formatWhen } from "@/lib/format";
@@ -28,6 +29,8 @@ type LoopsPayload = {
 export function LoopsView() {
   const playback = usePlayback();
   const router = useRouter();
+  const session = authClient.useSession();
+  const accountId = session.data?.user?.id ?? "";
   const [loops, setLoops] = useState<LoopsPayload | null>(null);
   const [filteredAt, setFilteredAt] = useState(0);
   useEffect(() => {
@@ -42,7 +45,7 @@ export function LoopsView() {
   useEffect(() => {
     if (!playback.anonId) return;
     let cancelled = false;
-    fetch(`/api/loops?anonId=${playback.anonId}`)
+    fetch("/api/loops")
       .then((response) => response.json())
       .then((payload: LoopsPayload) => {
         if (!cancelled) setLoops(payload);
@@ -53,12 +56,12 @@ export function LoopsView() {
     return () => {
       cancelled = true;
     };
-  }, [playback.anonId, playback.passCompleted, playback.historyTick]);
+  }, [playback.anonId, playback.passCompleted, playback.historyTick, accountId]);
 
   useEffect(() => {
     if (!open || !playback.anonId) return;
     let cancelled = false;
-    fetch(`/api/loops?anonId=${playback.anonId}&key=${encodeURIComponent(open.key)}`)
+    fetch(`/api/loops?key=${encodeURIComponent(open.key)}`)
       .then((response) => response.json())
       .then((payload) => {
         if (!cancelled) setDetail(payload);
@@ -69,7 +72,7 @@ export function LoopsView() {
     return () => {
       cancelled = true;
     };
-  }, [open, playback.anonId]);
+  }, [open, playback.anonId, accountId]);
 
   const currentKey = configurationKey(playback.configuration);
   const savedFavorites = (loops?.favorites ?? []).filter((row) => {
@@ -98,7 +101,7 @@ export function LoopsView() {
 
   const reload = async () => {
     if (!playback.anonId) return;
-    const response = await fetch(`/api/loops?anonId=${playback.anonId}`);
+    const response = await fetch("/api/loops");
     const payload = (await response.json()) as LoopsPayload;
     setLoops(payload);
     setOpen((current) => {
@@ -180,7 +183,7 @@ export function LoopsView() {
                   Play again
                 </button>
                 <ShareLoop configuration={open.configuration} />
-                <LoopFavorite key={`${open.key}:${open.favorite}`} row={open} anonId={playback.anonId} onChanged={reload} />
+                <LoopFavorite key={`${open.key}:${open.favorite}`} row={open} onChanged={reload} />
               </div>
             ) : null}
           </Dialog.Content>
@@ -217,7 +220,7 @@ function ShareLoop({ configuration }: { configuration: LoopConfiguration }) {
   );
 }
 
-function LoopFavorite({ row, anonId, onChanged }: { row: LoopRow; anonId: string; onChanged: () => Promise<void> }) {
+function LoopFavorite({ row, onChanged }: { row: LoopRow; onChanged: () => Promise<void> }) {
   const [name, setName] = useState(row.name);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -233,7 +236,7 @@ function LoopFavorite({ row, anonId, onChanged }: { row: LoopRow; anonId: string
             setPending(true);
             setError(null);
             try {
-              await setLoopFavoriteRequest(anonId, row.configuration, false);
+              await setLoopFavoriteRequest(row.configuration, false);
               await onChanged();
             } catch {
               setError("The favourite could not be removed.");
@@ -260,7 +263,7 @@ function LoopFavorite({ row, anonId, onChanged }: { row: LoopRow; anonId: string
         }
         setPending(true);
         try {
-          await setLoopFavoriteRequest(anonId, row.configuration, true, name.trim());
+          await setLoopFavoriteRequest(row.configuration, true, name.trim());
           setError(null);
           await onChanged();
         } catch {

@@ -4,10 +4,13 @@ import { useEffect, useState } from "react";
 import { DEFAULT_TRANSLATION_ORDER, verseKey } from "@/lib/bible";
 import { formatWhen } from "@/lib/format";
 import { flattenRange, loopLabel, selectionVerseRefs, translationsForVerse } from "@/lib/configuration";
+import { authClient } from "@/lib/auth/client";
 import { usePlayback } from "./playback-provider";
 
 export function SelectionBar() {
   const playback = usePlayback();
+  const session = authClient.useSession();
+  const accountId = session.data?.user?.id ?? "";
   const selection = playback.selection;
   const [exposure, setExposure] = useState<{ key: string; plays: number; byTranslation: Record<string, { plays: number }>; lastPlayedAt: string | null } | null>(null);
 
@@ -21,7 +24,7 @@ export function SelectionBar() {
     if (!single || !playback.anonId) return;
     let cancelled = false;
     const key = `${single.book}.${single.chapter}.${single.verse}`;
-    fetch(`/api/exposure?anonId=${playback.anonId}&book=${single.book}&chapter=${single.chapter}&verse=${single.verse}`)
+    fetch(`/api/exposure?book=${single.book}&chapter=${single.chapter}&verse=${single.verse}`)
       .then((response) => response.json())
       .then((payload) => {
         if (!cancelled) setExposure({ key, ...payload });
@@ -32,7 +35,7 @@ export function SelectionBar() {
     return () => {
       cancelled = true;
     };
-  }, [playback.anonId, single]);
+  }, [playback.anonId, single, accountId]);
 
   if (!selection) return null;
   const loopKeys = new Set(flattenRange(playback.configuration.range).map((verse) => verseKey(verse)));

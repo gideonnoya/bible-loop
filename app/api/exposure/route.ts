@@ -1,11 +1,11 @@
 import { connection } from "next/server";
+import { currentActor, deviceRequired } from "@/lib/actor";
 import { exposureFor } from "@/lib/db";
-import { anonRequired, readAnonId } from "@/lib/http";
 
 export async function GET(request: Request) {
   await connection();
-  const anonId = readAnonId(request);
-  if (!anonId) return anonRequired();
+  const actor = await currentActor();
+  if (!actor) return deviceRequired();
   const url = new URL(request.url);
   const book = url.searchParams.get("book") ?? "";
   const chapter = Number(url.searchParams.get("chapter"));
@@ -13,5 +13,5 @@ export async function GET(request: Request) {
   if (!book || !Number.isInteger(chapter) || !Number.isInteger(verse)) {
     return Response.json({ error: "Unknown verse." }, { status: 400 });
   }
-  return Response.json(await exposureFor(anonId, book, chapter, verse));
+  return Response.json(await exposureFor(actor, book, chapter, verse));
 }

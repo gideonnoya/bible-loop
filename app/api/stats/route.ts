@@ -1,10 +1,10 @@
 import { connection } from "next/server";
+import { currentActor, deviceRequired } from "@/lib/actor";
 import { statsFor } from "@/lib/db";
-import { anonRequired, readAnonId } from "@/lib/http";
 
-export async function GET(request: Request) {
+export async function GET() {
   await connection();
-  const anonId = readAnonId(request);
-  if (!anonId) return anonRequired();
-  return Response.json(await statsFor(anonId));
+  const actor = await currentActor();
+  if (!actor) return deviceRequired();
+  return Response.json(await statsFor(actor));
 }
