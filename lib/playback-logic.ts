@@ -1,5 +1,5 @@
 import { verseKey, type VerseRef } from "./bible";
-import { verseWindow } from "./timings";
+import { verseWindow, type TimingAdjustments } from "./timings";
 import {
   flattenRange,
   getCount,
@@ -51,7 +51,11 @@ export function resumeCursor(verses: VerseRef[], verse: VerseRef | null): Cursor
   return { verseIndex: verseIndex < 0 ? 0 : verseIndex, repeatIndex: 0, translationIndex: 0 };
 }
 
-export function resolvePlayable(configuration: LoopConfiguration, cursor: Cursor) {
+export function resolvePlayable(
+  configuration: LoopConfiguration,
+  cursor: Cursor,
+  adjustments?: TimingAdjustments,
+) {
   const verses = flattenRange(configuration.range);
   const lists = verses.map((verse) => translationsForVerse(configuration, verse));
   const translationCounts = lists.map((list) => list.length);
@@ -74,7 +78,7 @@ export function resolvePlayable(configuration: LoopConfiguration, cursor: Cursor
   for (let attempt = 0; attempt < limit; attempt += 1) {
     const verse = verses[current.verseIndex];
     const translation = lists[current.verseIndex]?.[current.translationIndex];
-    const window = translation ? verseWindow(translation, verse) : null;
+    const window = translation ? verseWindow(translation, verse, adjustments) : null;
     if (window && window.duration > 0.05) {
       return { cursor: current, finishes, playable: true };
     }

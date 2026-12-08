@@ -56,7 +56,16 @@ import {
 } from "@/lib/configuration";
 import type { PlaybackEventInput } from "@/lib/events";
 import { currentVerse, resolvePlayable, resumeCursor, stepCursor } from "@/lib/playback-logic";
-import { chapterTiming, chapterVerseRefs, verseWindow } from "@/lib/timings";
+import {
+  chapterTiming,
+  chapterVerseRefs,
+  clampTimestampOffset,
+  clampVerseGap,
+  DEFAULT_TIMESTAMP_OFFSET,
+  DEFAULT_VERSE_GAP,
+  verseWindow,
+  type TimingAdjustments,
+} from "@/lib/timings";
 import { verseClipUrl } from "@/lib/verse-clips";
 
 export type Exposure = { plays: number; seconds: number };
@@ -103,6 +112,8 @@ type EngineState = {
   anonId: string;
   colors: ColorSettings;
   stats: StatsSnapshot | null;
+  verseGap: number;
+  timestampOffset: number;
 };
 
 type Segment = {
@@ -147,6 +158,8 @@ type PlaybackValue = EngineState & {
   setColors: (colors: ColorSettings) => void;
   setAppColor: (hex: string) => void;
   setPaperColor: (hex: string) => void;
+  setVerseGap: (seconds: number) => void;
+  setTimestampOffset: (seconds: number) => void;
   refreshStats: () => Promise<void>;
   repeatsApply: boolean;
 };
@@ -173,6 +186,8 @@ function readBoot() {
       colors: localStorage.getItem("bible-loop-colors"),
       appColor: localStorage.getItem("bible-loop-app-color"),
       paperColor: localStorage.getItem("bible-loop-paper-color"),
+      verseGap: localStorage.getItem("bible-loop-verse-gap"),
+      timestampOffset: localStorage.getItem("bible-loop-timestamp-offset"),
     });
   }
   return bootCache;
@@ -181,14 +196,26 @@ function readBoot() {
 function bootState(boot: string | null): EngineState {
   const base = initialState();
   if (!boot) return base;
-  const parsedBoot = JSON.parse(boot) as { anonId: string; session: string | null; colors: string | null; appColor: string | null; paperColor: string | null };
+  const parsedBoot = JSON.parse(boot) as {
+    anonId: string;
+    session: string | null;
+    colors: string | null;
+    appColor: string | null;
+    paperColor: string | null;
+    verseGap: string | null;
+    timestampOffset: string | null;
+  };
+  const verseGap = clampVerseGap(parsedBoot.verseGap == null ? DEFAULT_VERSE_GAP : Number(parsedBoot.verseGap));
+  const timestampOffset = clampTimestampOffset(
+    parsedBoot.timestampOffset == null ? DEFAULT_TIMESTAMP_OFFSET : Number(parsedBoot.timestampOffset),
+  );
   const colors = parseColorSettings(parsedBoot.colors ? JSON.parse(parsedBoot.colors) : null);
   const stored = parsedBoot.session ? (JSON.parse(parsedBoot.session) as SessionSnapshot) : null;
   const configuration = stored ? parseConfiguration(stored.configuration) : null;
   const appColor = parsedBoot.appColor && parseHex(parsedBoot.appColor) ? parsedBoot.appColor : DEFAULT_APP_COLOR;
   const paperColor = parsedBoot.paperColor && parseHex(parsedBoot.paperColor) ? parsedBoot.paperColor : PAPER;
   if (!stored || !configuration) {
-    return { ...base, ready: true, anonId: parsedBoot.anonId, colors, appColor, paperColor };
+    return { ...base, ready: true, anonId: parsedBoot.anonId, colors, appColor, paperColor, verseGap, timestampOffset };
   }
   const verses = flattenRange(configuration.range);
   const cursor = resumeCursor(verses, stored.verse);
@@ -200,6 +227,8 @@ function bootState(boot: string | null): EngineState {
     colors,
     appColor,
     paperColor,
+    verseGap,
+    timestampOffset,
     engaged: stored.engaged,
     configuration,
     cursor,
@@ -250,6 +279,8 @@ function initialState(): EngineState {
     anonId: "",
     colors: parseColorSettings(null),
     stats: null,
+    verseGap: DEFAULT_VERSE_GAP,
+    timestampOffset: DEFAULT_TIMESTAMP_OFFSET,
   };
 }
 
@@ -261,8 +292,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     setAppliedBoot(boot);
     setState(bootState(boot));
   }
+  const timing: TimingAdjustments = { gap: state.verseGap, offset: state.timestampOffset };
   const resolvedPlayback = state.ready && state.playing
-    ? resolvePlayable(state.configuration, state.cursor)
+    ? resolvePlayable(state.configuration, state.cursor, timing)
     : null;
   if (resolvedPlayback && !resolvedPlayback.playable) {
     setState((current) => current.playing
@@ -436,6 +468,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     let advancing = false;
     const configuration = state.configuration;
+    const timing: TimingAdjustments = { gap: state.verseGap, offset: state.timestampOffset };
     const verses = flattenRange(configuration.range);
     const lists = verses.map((verse) => translationsForVerse(configuration, verse));
     const translationCounts = lists.map((list) => list.length);
@@ -454,14 +487,14 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     let walk = { verseIndex: 0, repeatIndex: 0, translationIndex: 0 };
     const limit = verses.length * Math.max(...translationCounts, 1) * 99 + 8;
     for (let attempt = 0; attempt < limit; attempt += 1) {
-      const playable = resolvePlayable(configuration, walk);
+      const playable = resolvePlayable(configuration, walk, timing);
       if (!playable.playable) break;
       walk = playable.cursor;
       const verse = verses[walk.verseIndex];
       const translation = lists[walk.verseIndex]?.[walk.translationIndex];
-      const timing = translation ? chapterTiming(translation, verse.book, verse.chapter) : null;
-      const window = translation ? verseWindow(translation, verse) : null;
-      if (!verse || !translation || !timing || !window) break;
+      const chapter = translation ? chapterTiming(translation, verse.book, verse.chapter) : null;
+      const window = translation ? verseWindow(translation, verse, timing) : null;
+      if (!verse || !translation || !chapter || !window) break;
       steps.push({
         cursor: { ...walk },
         verse,
@@ -469,7 +502,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         start: window.start,
         end: window.end,
         fileset: TRANSLATIONS[translation].fileset,
-        file: timing.file,
+        file: chapter.file,
       });
       const next = stepCursor(walk, verses.length, translationCounts, counts);
       if (next.finishedPass) break;
@@ -479,7 +512,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       left: { verseIndex: number; repeatIndex: number; translationIndex: number },
       right: { verseIndex: number; repeatIndex: number; translationIndex: number },
     ) => left.verseIndex === right.verseIndex && left.repeatIndex === right.repeatIndex && left.translationIndex === right.translationIndex;
-    const starting = resolvePlayable(configuration, stateRef.current.cursor);
+    const starting = resolvePlayable(configuration, stateRef.current.cursor, timing);
     let index = steps.findIndex((step) => sameCursor(step.cursor, starting.cursor));
     if (index < 0) index = 0;
 
@@ -623,6 +656,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     state.playing,
     state.playNonce,
     state.configuration,
+    state.verseGap,
+    state.timestampOffset,
     recordSegment,
     refreshStats,
   ]);
@@ -713,6 +748,16 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           : { ...current, playing: true, engaged: true, offline: null });
       },
       setSpeed: (speed) => setState((current) => ({ ...current, speed })),
+      setVerseGap: (seconds) => {
+        const verseGap = clampVerseGap(seconds);
+        localStorage.setItem("bible-loop-verse-gap", String(verseGap));
+        setState((current) => ({ ...current, verseGap }));
+      },
+      setTimestampOffset: (seconds) => {
+        const timestampOffset = clampTimestampOffset(seconds);
+        localStorage.setItem("bible-loop-timestamp-offset", String(timestampOffset));
+        setState((current) => ({ ...current, timestampOffset }));
+      },
       setSleepMinutes: (minutes) =>
         setState((current) => ({
           ...current,

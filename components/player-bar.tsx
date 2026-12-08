@@ -62,6 +62,7 @@ export function PlayerBar() {
               {playback.playing ? "Pause" : "Play"}
             </button>
             <SpeedMenu />
+            <TimingMenu />
             <SleepMenu minutesLeft={minutesLeft} />
             <TranslationsMenu />
           </div>
@@ -88,6 +89,57 @@ function SpeedMenu() {
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+function TimingMenu() {
+  const { verseGap, timestampOffset, setVerseGap, setTimestampOffset } = usePlayback();
+  return (
+    <Popover.Root>
+      <Popover.Trigger data-testid="timing-button" className="chip min-h-11 px-3 text-sm text-ink">
+        Timing
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content side="top" align="end" className="floating z-50 w-64 rounded-xl bg-paper p-3">
+          <label className="block text-sm" htmlFor="verse-gap">
+            Verse gap
+            <input
+              id="verse-gap"
+              data-testid="verse-gap"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={2}
+              step={0.05}
+              value={verseGap}
+              onChange={(event) => {
+                if (Number.isFinite(event.target.valueAsNumber)) setVerseGap(event.target.valueAsNumber);
+              }}
+              className="inset-field mt-1 h-11 w-full rounded-lg px-3 text-sm"
+            />
+          </label>
+          <p className="mt-1 text-xs text-muted">Seconds between a verse&apos;s end and the next verse&apos;s start.</p>
+          <label className="mt-3 block text-sm" htmlFor="timestamp-offset">
+            Timestamp offset
+            <input
+              id="timestamp-offset"
+              data-testid="timestamp-offset"
+              type="number"
+              inputMode="decimal"
+              min={-30}
+              max={30}
+              step={0.05}
+              value={timestampOffset}
+              onChange={(event) => {
+                if (Number.isFinite(event.target.valueAsNumber)) setTimestampOffset(event.target.valueAsNumber);
+              }}
+              className="inset-field mt-1 h-11 w-full rounded-lg px-3 text-sm"
+            />
+          </label>
+          <p className="mt-1 text-xs text-muted">Seconds added to every verse timestamp.</p>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

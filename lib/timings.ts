@@ -12,8 +12,16 @@ type Timings = Record<TranslationId, Record<string, Record<string, ChapterTiming
 
 const timings = raw as unknown as Timings;
 
-/** Stop before the next verse's start so its first words are not in this verse. */
-const VERSE_END_LEAD = 0.2;
+/** Default gap between a verse's end and the next verse's start. */
+export const DEFAULT_VERSE_GAP = 0.2;
+export const DEFAULT_TIMESTAMP_OFFSET = 0;
+
+export type TimingAdjustments = {
+  /** Seconds between this verse's end and the next verse's start. */
+  gap?: number;
+  /** Seconds added to every verse timestamp. */
+  offset?: number;
+};
 
 export type VerseWindow = {
   start: number;
@@ -22,6 +30,16 @@ export type VerseWindow = {
   duration: number;
 };
 
+export function clampVerseGap(value: number) {
+  if (!Number.isFinite(value)) return DEFAULT_VERSE_GAP;
+  return Math.min(2, Math.max(0, Math.round(value * 100) / 100));
+}
+
+export function clampTimestampOffset(value: number) {
+  if (!Number.isFinite(value)) return DEFAULT_TIMESTAMP_OFFSET;
+  return Math.min(30, Math.max(-30, Math.round(value * 100) / 100));
+}
+
 export function chapterTiming(translation: TranslationId, book: string, chapter: number) {
   return timings[translation]?.[book]?.[String(chapter)] ?? null;
 }
@@ -29,24 +47,29 @@ export function chapterTiming(translation: TranslationId, book: string, chapter:
 export function verseWindow(
   translation: TranslationId,
   ref: VerseRef,
+  adjustments?: TimingAdjustments,
 ): VerseWindow | null {
   const chapter = chapterTiming(translation, ref.book, ref.chapter);
   if (!chapter) return null;
   const index = chapter.verses.findIndex(([verse]) => verse === ref.verse);
   if (index < 0) return null;
-  const start = chapter.verses[index][1];
-  const nextStart = index + 1 < chapter.verses.length ? chapter.verses[index + 1][1] : null;
+  const gap = clampVerseGap(adjustments?.gap ?? DEFAULT_VERSE_GAP);
+  const offset = clampTimestampOffset(adjustments?.offset ?? DEFAULT_TIMESTAMP_OFFSET);
+  const shift = (seconds: number) => Math.min(chapter.duration, Math.max(0, seconds + offset));
+  const start = shift(chapter.verses[index][1]);
+  const nextStart = index + 1 < chapter.verses.length ? shift(chapter.verses[index + 1][1]) : null;
   let end = nextStart ?? chapter.duration;
   if (!(end > start + 0.2)) {
     end = Math.min(chapter.duration, start + 1.2);
   }
   if (!(end > start + 0.05)) {
-    end = start + 0.6;
+    end = Math.min(chapter.duration, start + 0.6);
   }
   if (nextStart != null) {
-    const earlier = Math.min(end, nextStart - VERSE_END_LEAD);
+    const earlier = Math.min(end, nextStart - gap);
     if (earlier > start + 0.35) end = earlier;
   }
+  if (end > chapter.duration) end = chapter.duration;
   return { start, end, file: chapter.file, duration: end - start };
 }
 

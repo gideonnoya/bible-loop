@@ -71,6 +71,26 @@ test("a verse ends a fifth of a second before the next verse starts", () => {
   assert.equal(last?.end, timing.duration);
 });
 
+test("the verse gap and one timestamp offset move every window", () => {
+  const timing = chapterTiming("ESV", "LUK", 1);
+  assert.ok(timing);
+  const rawStart = timing.verses.find(([verse]) => verse === 1)?.[1];
+  const nextStart = timing.verses.find(([verse]) => verse === 2)?.[1];
+  assert.ok(rawStart != null && nextStart != null);
+  const gapped = verseWindow("ESV", { book: "LUK", chapter: 1, verse: 1 }, { gap: 0.5 });
+  assert.equal(gapped?.end, nextStart - 0.5);
+  const shifted = verseWindow("ESV", { book: "LUK", chapter: 1, verse: 1 }, { offset: 0.4 });
+  assert.ok(Math.abs((shifted?.start ?? 0) - (rawStart + 0.4)) < 1e-9);
+  assert.ok(Math.abs((shifted?.end ?? 0) - (nextStart + 0.4 - 0.2)) < 1e-9);
+  const last = timing.verses.at(-1);
+  assert.ok(last);
+  const lastWindow = verseWindow("ESV", { book: "LUK", chapter: 1, verse: last[0] }, { offset: 0.4 });
+  assert.ok(Math.abs((lastWindow?.start ?? 0) - (last[1] + 0.4)) < 1e-9);
+  assert.equal(lastWindow?.end, timing.duration);
+  const clamped = verseWindow("ESV", { book: "LUK", chapter: 1, verse: 1 }, { offset: -30 });
+  assert.equal(clamped?.start, 0);
+});
+
 test("a count plays every translation that many times before the next verse", () => {
   const counts = [10, 1];
   let cursor = { verseIndex: 0, repeatIndex: 0, translationIndex: 0 };
