@@ -57,6 +57,7 @@ import {
 import type { PlaybackEventInput } from "@/lib/events";
 import { currentVerse, resolvePlayable, resumeCursor, stepCursor } from "@/lib/playback-logic";
 import {
+  bookAudioFiles,
   chapterTiming,
   chapterVerseRefs,
   clampTimestampOffset,
@@ -84,7 +85,7 @@ export type StatsSnapshot = {
 
 type Picker = null | { type: "book" } | { type: "chapter"; book: string; mode: "browse" | "select" };
 
-type DownloadState = { label: string; done: number; total: number; error: string | null };
+type DownloadState = { book: string; label: string; done: number; total: number; error: string | null };
 
 type EngineState = {
   ready: boolean;
@@ -153,8 +154,7 @@ type PlaybackValue = EngineState & {
   dismissShare: () => void;
   openShared: (encoded: string) => void;
   playConfiguration: (configuration: LoopConfiguration) => void;
-  downloadChapter: (book: string, chapter: number) => Promise<void>;
-  downloadBook: (book: string) => Promise<void>;
+  downloadBook: (book: string, translations: TranslationId[]) => Promise<void>;
   setColors: (colors: ColorSettings) => void;
   setAppColor: (hex: string) => void;
   setPaperColor: (hex: string) => void;
@@ -958,15 +958,15 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         setState((engine) => ({ ...engine, sharePrompt: configuration }));
       },
       playConfiguration: (configuration) => applyConfiguration(configuration, true),
-      downloadChapter: async (book, chapter) => {
-        const translations = translationsUsed(state.configuration, chapterVerseRefs(book, chapter));
-        const files = translations.flatMap((translation) => {
-          const timing = chapterTiming(translation, book, chapter);
-          return timing ? [{ translation, file: timing.file }] : [];
-        });
+      downloadBook: async (book, translations) => {
+        const active = stateRef.current.download;
+        if (active && !active.error && active.done < active.total) return;
+        const chosen = translations.filter((id, index) => translations.indexOf(id) === index);
+        if (!bookByCode(book) || chosen.length === 0) return;
+        const files = bookAudioFiles(book, chosen);
         setState((current) => ({
           ...current,
-          download: { label: `${bookName(book)} ${chapter}`, done: 0, total: files.length, error: null },
+          download: { book, label: bookName(book), done: 0, total: files.length, error: null },
         }));
         try {
           for (let index = 0; index < files.length; index += 1) {
@@ -974,54 +974,15 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
             await downloadAudioFile(TRANSLATIONS[file.translation].fileset, file.file);
             setState((current) => ({
               ...current,
-              download: current.download
-                ? { ...current.download, done: index + 1 }
+              download: current.download?.book === book
+                ? { ...current.download, done: index + 1, error: null }
                 : current.download,
             }));
           }
-          setState((current) => ({
-            ...current,
-            download: null,
-            offline: current.offline?.book === book && current.offline.chapter === chapter ? null : current.offline,
-            playing: current.offline?.book === book && current.offline.chapter === chapter ? true : current.playing,
-          }));
         } catch {
           setState((current) => ({
             ...current,
-            download: current.download
-              ? { ...current.download, error: "The download stopped. Try again when you are online." }
-              : current.download,
-          }));
-        }
-      },
-      downloadBook: async (book) => {
-        const meta = bookByCode(book);
-        if (!meta) return;
-        const files = [];
-        for (let chapter = 1; chapter <= meta.chapters; chapter += 1) {
-          for (const translation of translationsUsed(state.configuration, chapterVerseRefs(book, chapter))) {
-            const timing = chapterTiming(translation, book, chapter);
-            if (timing) files.push({ translation, file: timing.file, chapter });
-          }
-        }
-        setState((current) => ({
-          ...current,
-          download: { label: bookName(book), done: 0, total: files.length, error: null },
-        }));
-        try {
-          for (let index = 0; index < files.length; index += 1) {
-            const file = files[index];
-            await downloadAudioFile(TRANSLATIONS[file.translation].fileset, file.file);
-            setState((current) => ({
-              ...current,
-              download: current.download ? { ...current.download, done: index + 1 } : current.download,
-            }));
-          }
-          setState((current) => ({ ...current, download: null }));
-        } catch {
-          setState((current) => ({
-            ...current,
-            download: current.download
+            download: current.download?.book === book
               ? { ...current.download, error: "The download stopped. Try again when you are online." }
               : current.download,
           }));

@@ -231,24 +231,15 @@ function TranslationsMenu() {
 }
 
 function OfflineNotice() {
-  const { offline, download, downloadChapter, downloadBook } = usePlayback();
+  const { offline } = usePlayback();
   if (!offline) return null;
   const name = bookName(offline.book);
   const message = offline.bookHasAny
-    ? `${name} ${offline.chapter} isn't on this device. Download this chapter to listen offline.`
-    : `${name} isn't on this device. Download the book to listen offline.`;
+    ? `${name} ${offline.chapter} isn't on this device.`
+    : `${name} isn't on this device.`;
   return (
-    <div data-testid="offline-message" className="space-y-2 px-3 py-3 text-sm">
+    <div data-testid="offline-message" className="px-3 py-3 text-sm">
       <p>{message}</p>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" data-testid="offline-download-chapter" className="chip-accent min-h-11 px-3 text-sm" onClick={() => downloadChapter(offline.book, offline.chapter)}>
-          Download {name} {offline.chapter}
-        </button>
-        <button type="button" data-testid="offline-download-book" className="chip min-h-11 px-3 text-sm text-accent" onClick={() => downloadBook(offline.book)}>
-          Download {name}
-        </button>
-      </div>
-      {download ? <p data-testid="download-progress">{download.error ?? `${download.label} ${download.done}/${download.total}`}</p> : null}
     </div>
   );
 }

@@ -96,3 +96,16 @@ export function chapterExists(book: string, chapter: number) {
   if (!meta || chapter < 1 || chapter > meta.chapters) return false;
   return Boolean(timings.ESV[book]?.[String(chapter)]);
 }
+
+export function bookAudioFiles(book: string, translations: TranslationId[]) {
+  const meta = bookByCode(book);
+  if (!meta) return [];
+  const files: { translation: TranslationId; file: string; chapter: number }[] = [];
+  for (let chapter = 1; chapter <= meta.chapters; chapter += 1) {
+    for (const translation of translations) {
+      const timing = chapterTiming(translation, book, chapter);
+      if (timing) files.push({ translation, file: timing.file, chapter });
+    }
+  }
+  return files;
+}

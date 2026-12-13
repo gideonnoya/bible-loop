@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { bookName, verseKey, type VerseRef } from "@/lib/bible";
 import { compositeOnPaper, exposureColor, readableOn, verseJoin } from "@/lib/color";
 import { getCount, selectionVerseRefs, translationsForVerse } from "@/lib/configuration";
+import { InstallAppButton } from "./install-app";
 import { usePlayback } from "./playback-provider";
 
 type ChapterPayload = {
@@ -89,20 +90,8 @@ export function ScriptureView() {
         >
           Select
         </button>
-        <button
-          type="button"
-          data-testid="download-chapter"
-          className="chip ml-auto min-h-11 px-3 text-sm text-accent"
-          onClick={() => playback.downloadChapter(playback.displayBook, playback.displayChapter)}
-        >
-          Download
-        </button>
+        <InstallAppButton />
       </header>
-      {playback.download ? (
-        <p data-testid="download-progress" className="px-4 py-2 text-sm text-muted">
-          {playback.download.error ?? `Downloading ${playback.download.label} ${playback.download.done}/${playback.download.total}`}
-        </p>
-      ) : null}
       {failed ? <p className="px-4 py-8 text-sm text-muted">This chapter did not load.</p> : null}
       {!text && !failed ? <p className="px-4 py-8 text-sm text-muted">Loading the chapter.</p> : null}
       <div className="flex flex-col">

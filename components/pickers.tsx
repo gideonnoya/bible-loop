@@ -1,27 +1,34 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { BOOKS, bookName, chapterKey } from "@/lib/bible";
+import * as Progress from "@radix-ui/react-progress";
+import * as ToggleGroup from "@radix-ui/react-toggle-group";
+import { useState } from "react";
+import { BOOKS, DEFAULT_TRANSLATION_ORDER, TRANSLATIONS, bookName, chapterKey, type TranslationId } from "@/lib/bible";
 import { exposureColor, readableOn } from "@/lib/color";
 import { usePlayback } from "./playback-provider";
 
 export function Pickers() {
   const playback = usePlayback();
   const picker = playback.picker;
+  const [downloadBookCode, setDownloadBookCode] = useState<string | null>(null);
   return (
-    <Dialog.Root open={picker !== null} onOpenChange={(open) => { if (!open) playback.closePicker(); }}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="veil fixed inset-0 z-50" />
-        <Dialog.Content className="floating fixed inset-x-3 top-6 z-50 max-h-[80dvh] overflow-y-auto rounded-2xl bg-paper p-4" aria-describedby={undefined}>
-          {picker?.type === "book" ? <BookGrid /> : null}
-          {picker?.type === "chapter" ? <ChapterGrid book={picker.book} mode={picker.mode} /> : null}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <>
+      <Dialog.Root open={picker !== null} onOpenChange={(open) => { if (!open) playback.closePicker(); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="veil fixed inset-0 z-50" />
+          <Dialog.Content className="floating fixed inset-x-3 top-6 z-50 max-h-[80dvh] overflow-y-auto rounded-2xl bg-paper p-4" aria-describedby={undefined}>
+            {picker?.type === "book" ? <BookGrid onDownload={setDownloadBookCode} /> : null}
+            {picker?.type === "chapter" ? <ChapterGrid book={picker.book} mode={picker.mode} /> : null}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+      {downloadBookCode ? <BookDownloadDialog book={downloadBookCode} onClose={() => setDownloadBookCode(null)} /> : null}
+    </>
   );
 }
 
-function BookGrid() {
+function BookGrid({ onDownload }: { onDownload: (book: string) => void }) {
   const playback = usePlayback();
   return (
     <div>
@@ -48,7 +55,7 @@ function BookGrid() {
                 type="button"
                 data-testid={`download-book-${book.code}`}
                 className="chip absolute right-1 top-1 min-h-9 px-2 text-xs text-ink"
-                onClick={() => playback.downloadBook(book.code)}
+                onClick={() => onDownload(book.code)}
               >
                 Download
               </button>
@@ -57,6 +64,71 @@ function BookGrid() {
         })}
       </div>
     </div>
+  );
+}
+
+function BookDownloadDialog({ book, onClose }: { book: string; onClose: () => void }) {
+  const playback = usePlayback();
+  const preset = playback.configuration.translations;
+  const [chosen, setChosen] = useState<TranslationId[]>(preset.length > 0 ? [...preset] : ["ESV"]);
+  const current = playback.download?.book === book ? playback.download : null;
+  const other = playback.download && playback.download.book !== book && !playback.download.error && playback.download.done < playback.download.total
+    ? playback.download
+    : null;
+  const busy = Boolean(current && !current.error && current.done < current.total) || Boolean(other);
+  const percent = current && current.total > 0 ? Math.round((current.done / current.total) * 100) : 0;
+  const status = current?.error
+    ?? (other ? `${other.label} is still saving.` : null)
+    ?? (current && current.total > 0 && current.done >= current.total ? "Saved" : null)
+    ?? (current && current.total > 0 ? `${current.done} of ${current.total}` : "Choose the translations to save.");
+
+  return (
+    <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="veil fixed inset-0 z-[60]" />
+        <Dialog.Content className="floating fixed inset-x-3 top-24 z-[60] rounded-2xl bg-paper p-4" aria-describedby={undefined}>
+          <Dialog.Title className="text-lg">Download {bookName(book)}</Dialog.Title>
+          <p className="mt-1 text-sm text-muted">Choose which translations to save on this device.</p>
+          <ToggleGroup.Root
+            type="multiple"
+            value={chosen}
+            onValueChange={(value) => {
+              if (!busy) setChosen(value as TranslationId[]);
+            }}
+            aria-label="Translations to save"
+            className="mt-3 flex flex-wrap gap-2"
+          >
+            {DEFAULT_TRANSLATION_ORDER.map((id) => (
+              <ToggleGroup.Item
+                key={id}
+                value={id}
+                data-testid={`download-translation-${id}`}
+                className={`min-h-11 px-3 text-sm ${chosen.includes(id) ? "chip-accent" : "chip text-ink"}`}
+              >
+                {TRANSLATIONS[id].language} {id}
+              </ToggleGroup.Item>
+            ))}
+          </ToggleGroup.Root>
+          <Progress.Root
+            data-testid="book-download-progress"
+            value={percent}
+            className="relative mt-4 h-2 overflow-hidden rounded-full bg-line"
+          >
+            <Progress.Indicator className="h-full bg-accent transition-[width]" style={{ width: `${percent}%` }} />
+          </Progress.Root>
+          <p data-testid="book-download-status" className="mt-2 text-sm text-muted">{status}</p>
+          <button
+            type="button"
+            data-testid="start-book-download"
+            className="chip-accent mt-4 min-h-11 px-4 text-sm disabled:opacity-50"
+            disabled={chosen.length === 0 || busy}
+            onClick={() => { void playback.downloadBook(book, chosen); }}
+          >
+            {busy && current ? "Saving" : "Save"}
+          </button>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 

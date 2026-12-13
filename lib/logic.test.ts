@@ -12,7 +12,7 @@ import {
   translationsForVerse,
 } from "./configuration";
 import { resumeCursor, stepCursor } from "./playback-logic";
-import { chapterTiming, chapterVerseNumbers, verseWindow } from "./timings";
+import { bookAudioFiles, chapterTiming, chapterVerseNumbers, verseWindow } from "./timings";
 import { encodeWavClip } from "./verse-clips";
 
 test("verse range and chapter range flatten in order", () => {
@@ -55,6 +55,15 @@ test("a verse clip is only that verse, not the whole chapter", () => {
     assert.equal(buffer.byteLength, 44 + 8000);
     assert.equal(view.getInt16(44, true), 0x3fff);
   });
+});
+
+test("a book download keeps one file for each chosen translation and chapter", () => {
+  const files = bookAudioFiles("PHM", ["ESV", "HSV"]);
+  assert.equal(files.length, 2);
+  assert.deepEqual(files.map((file) => file.translation), ["ESV", "HSV"]);
+  assert.equal(files.every((file) => file.chapter === 1), true);
+  assert.equal(bookAudioFiles("MAT", ["PDT"]).length, 28);
+  assert.equal(bookAudioFiles("PHM", []).length, 0);
 });
 
 test("a verse ends a fifth of a second before the next verse starts", () => {
