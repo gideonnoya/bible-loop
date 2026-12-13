@@ -1,6 +1,9 @@
 @import "tailwindcss";
 
 :root {
+  /* The free-plan Netlify badge is a 64px frame fixed to the bottom-right.
+     Its visible pill reaches 61px up. Pad the tab bar so the tabs sit above it. */
+  --badge-clearance: 4.5rem;
   --paper: #f3eee4;
   --ink: #211c16;
   --muted: #6f675d;

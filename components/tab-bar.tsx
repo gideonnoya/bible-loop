@@ -16,7 +16,7 @@ export function TabBar() {
   return (
     <nav
       data-testid="tab-bar"
-      className="dock bg-player px-2 pb-[env(safe-area-inset-bottom)]"
+      className="dock bg-player px-2 pb-[calc(env(safe-area-inset-bottom)+var(--badge-clearance))]"
     >
       <div className="flex h-16 items-center">
         {TABS.map((tab) => {

@@ -36,7 +36,9 @@ function ListeningChrome() {
     <div data-testid="bottom-stack" className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2 px-2">
       <SelectionBar />
       <PlayerBar />
-      <div className="dock -mx-2 h-16 bg-player" />
+      <div className="dock -mx-2 bg-player pb-[var(--badge-clearance)]">
+        <div className="h-16" />
+      </div>
     </div>
   );
 }
