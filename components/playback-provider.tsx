@@ -51,14 +51,13 @@ import {
   parseConfiguration,
   selectionVerseRefs,
   toggleVerseTranslations,
-  translationsForVerse,
   translationsUsed,
   type Cursor,
   type LoopConfiguration,
   type VerseSelection,
 } from "@/lib/configuration";
 import type { PlaybackEventInput } from "@/lib/events";
-import { clipEndedEarly, clipHasNoAudio, currentVerse, resolvePlayable, resumeCursor, stepCursor } from "@/lib/playback-logic";
+import { clipEndedEarly, clipHasNoAudio, currentVerse, playbackOutline, resolvePlayable, resumeCursor, stepCursor } from "@/lib/playback-logic";
 import {
   bookAudioFiles,
   chapterTiming,
@@ -222,7 +221,7 @@ function bootState(boot: string | null): EngineState {
   if (!stored || !configuration) {
     return { ...base, ready: true, anonId: parsedBoot.anonId, colors, appColor, paperColor, verseGap, timestampOffset };
   }
-  const verses = flattenRange(configuration.range);
+  const verses = playbackOutline(configuration).verses;
   const cursor = resumeCursor(verses, stored.verse);
   const verse = verses[cursor.verseIndex];
   return {
@@ -313,7 +312,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       resolvedPlayback.cursor.repeatIndex !== state.cursor.repeatIndex ||
       resolvedPlayback.cursor.translationIndex !== state.cursor.translationIndex)
   ) {
-    const nextVerse = flattenRange(state.configuration.range)[resolvedPlayback.cursor.verseIndex];
+    const nextVerse = currentVerse(state.configuration, resolvedPlayback.cursor);
     setState((current) => ({
       ...current,
       cursor: resolvedPlayback.cursor,
@@ -476,8 +475,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     let advancing = false;
     const configuration = state.configuration;
     const timing: TimingAdjustments = { gap: state.verseGap, offset: state.timestampOffset };
-    const verses = flattenRange(configuration.range);
-    const lists = verses.map((verse) => translationsForVerse(configuration, verse));
+    const { verses, lists } = playbackOutline(configuration);
     const translationCounts = lists.map((list) => list.length);
     const counts = verses.map((verse) => getCount(configuration, verse));
     type Step = {
@@ -509,7 +507,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         end: window.end,
         fileset: TRANSLATIONS[translation].fileset,
         file: chapter.file,
-        finishedPass,
+        finishedPass: finishedPass || playable.finishes > 0,
       };
     };
     const after = (step: Step): Step | null => {
@@ -767,10 +765,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   }, [applyConfiguration, state.configuration, state.engaged, state.passCompleted, stripLoopParam]);
 
   const value = useMemo<PlaybackValue>(() => {
-    const playingVerse = currentVerse(state.configuration, state.cursor);
-    const playingTranslation = playingVerse
-      ? translationsForVerse(state.configuration, playingVerse)[state.cursor.translationIndex] ?? null
-      : null;
+    const outline = playbackOutline(state.configuration);
+    const playingVerse = outline.verses[state.cursor.verseIndex] ?? null;
+    const playingTranslation = outline.lists[state.cursor.verseIndex]?.[state.cursor.translationIndex] ?? null;
     const selected = state.selection ? selectionVerseRefs(state.selection) : [];
     const inLoop = new Set(flattenRange(state.configuration.range).map((verse) => verseKey(verse)));
     const repeatsApply = selected.some((verse) => inLoop.has(verseKey(verse)));
@@ -860,7 +857,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         })),
       setPendingCount: (count) => setState((current) => ({ ...current, pendingCount: Math.min(99, Math.max(1, count)) })),
       continueFromVerse: (ref) => {
-        const verses = flattenRange(state.configuration.range);
+        const verses = playbackOutline(state.configuration).verses;
         const verseIndex = verses.findIndex(
           (verse) => verse.book === ref.book && verse.chapter === ref.chapter && verse.verse === ref.verse,
         );
@@ -906,8 +903,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         if (inside.length === 0) return false;
         const counts = emptyCountsFor(state.configuration, inside, state.pendingCount);
         const configuration = { ...state.configuration, counts };
-        const verses = flattenRange(configuration.range);
-        const lists = verses.map((verse) => translationsForVerse(configuration, verse));
+        const { verses, lists } = playbackOutline(configuration);
         const count = getCount(configuration, verses[state.cursor.verseIndex] ?? verses[0]);
         const translationCount = lists[state.cursor.verseIndex]?.length ?? 1;
         let cursor = state.cursor;

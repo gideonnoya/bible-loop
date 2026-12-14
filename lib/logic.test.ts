@@ -11,7 +11,7 @@ import {
   toggleVerseTranslations,
   translationsForVerse,
 } from "./configuration";
-import { clipEndedEarly, clipHasNoAudio, resumeCursor, stepCursor } from "./playback-logic";
+import { clipEndedEarly, clipHasNoAudio, playbackOutline, resolvePlayable, resumeCursor, stepCursor } from "./playback-logic";
 import { looksLikeDecodableAudio } from "./audio-bytes";
 import { bookDownloadKeys } from "./client-api";
 import { bookAudioFiles, chapterTiming, chapterVerseNumbers, verseWindow } from "./timings";
@@ -175,6 +175,39 @@ test("a clip that ends before it plays does not skip ahead", () => {
   assert.equal(clipHasNoAudio(0.02), true);
   assert.equal(clipHasNoAudio(Number.NaN), false);
   assert.equal(clipHasNoAudio(6), false);
+});
+
+test("a pass finishes on the verses the translation has", () => {
+  const esv = {
+    range: { kind: "chapters" as const, book: "JHN", chapters: [1] },
+    translations: ["ESV" as const],
+    counts: {},
+  };
+  const english = playbackOutline(esv);
+  assert.equal(english.verses.length, 51);
+  assert.equal(english.verses.at(-1)?.verse, 51);
+  const dutch = playbackOutline({ ...esv, translations: ["HSV"] });
+  assert.equal(dutch.verses.length, 52);
+  assert.equal(dutch.verses.at(-1)?.verse, 52);
+  const both = playbackOutline({ ...esv, translations: ["ESV", "HSV"] });
+  assert.deepEqual(both.lists.at(-1), ["HSV"]);
+  const last = {
+    verseIndex: english.verses.length - 1,
+    repeatIndex: 0,
+    translationIndex: english.lists.at(-1)!.length - 1,
+  };
+  const stepped = stepCursor(
+    last,
+    english.verses.length,
+    english.lists.map((list) => list.length),
+    english.verses.map(() => 1),
+  );
+  assert.equal(stepped.finishedPass, true);
+  assert.deepEqual(stepped.cursor, { verseIndex: 0, repeatIndex: 0, translationIndex: 0 });
+  const resolved = resolvePlayable(esv, stepped.cursor);
+  assert.equal(resolved.playable, true);
+  assert.equal(resolved.finishes, 0);
+  assert.equal(english.verses[resolved.cursor.verseIndex]?.verse, 1);
 });
 
 test("resume starts the verse over, not a later translation", () => {

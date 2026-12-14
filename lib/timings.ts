@@ -44,6 +44,12 @@ export function chapterTiming(translation: TranslationId, book: string, chapter:
   return timings[translation]?.[book]?.[String(chapter)] ?? null;
 }
 
+export function translationHasVerse(translation: TranslationId, ref: VerseRef) {
+  const chapter = chapterTiming(translation, ref.book, ref.chapter);
+  if (!chapter) return false;
+  return chapter.verses.some(([verse]) => verse === ref.verse);
+}
+
 export function verseWindow(
   translation: TranslationId,
   ref: VerseRef,

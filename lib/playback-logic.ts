@@ -1,5 +1,5 @@
-import { verseKey, type VerseRef } from "./bible";
-import { verseWindow, type TimingAdjustments } from "./timings";
+import { verseKey, type TranslationId, type VerseRef } from "./bible";
+import { translationHasVerse, verseWindow, type TimingAdjustments } from "./timings";
 import {
   flattenRange,
   getCount,
@@ -7,6 +7,19 @@ import {
   type Cursor,
   type LoopConfiguration,
 } from "./configuration";
+
+/** Verses and translations this loop can actually play. A verse number another translation adds, such as John 1:52, is not part of an ESV pass. */
+export function playbackOutline(configuration: LoopConfiguration) {
+  const verses: VerseRef[] = [];
+  const lists: TranslationId[][] = [];
+  for (const verse of flattenRange(configuration.range)) {
+    const list = translationsForVerse(configuration, verse).filter((id) => translationHasVerse(id, verse));
+    if (list.length === 0) continue;
+    verses.push(verse);
+    lists.push(list);
+  }
+  return { verses, lists };
+}
 
 function translationsAt(translationCount: number | readonly number[], verseIndex: number) {
   const value = typeof translationCount === "number" ? translationCount : translationCount[verseIndex] ?? 1;
@@ -56,8 +69,7 @@ export function resolvePlayable(
   cursor: Cursor,
   adjustments?: TimingAdjustments,
 ) {
-  const verses = flattenRange(configuration.range);
-  const lists = verses.map((verse) => translationsForVerse(configuration, verse));
+  const { verses, lists } = playbackOutline(configuration);
   const translationCounts = lists.map((list) => list.length);
   if (verses.length === 0 || translationCounts.every((count) => count === 0)) {
     return { cursor: { verseIndex: 0, repeatIndex: 0, translationIndex: 0 }, finishes: 0, playable: false };
@@ -102,8 +114,7 @@ export function clipHasNoAudio(duration: number) {
 }
 
 export function currentVerse(configuration: LoopConfiguration, cursor: Cursor): VerseRef | null {
-  const verses = flattenRange(configuration.range);
-  return verses[cursor.verseIndex] ?? null;
+  return playbackOutline(configuration).verses[cursor.verseIndex] ?? null;
 }
 
 export function sameVerse(a: VerseRef | null, b: VerseRef | null) {
