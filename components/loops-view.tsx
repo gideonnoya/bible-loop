@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { authClient } from "@/lib/auth/client";
 import { setLoopFavoriteRequest } from "@/lib/client-api";
-import { configurationKey, encodeLoop, type LoopConfiguration } from "@/lib/configuration";
+import { configurationKey, encodeLoop, loopVersionNote, type LoopConfiguration } from "@/lib/configuration";
 import { formatListeningTime, formatWhen } from "@/lib/format";
 import { usePlayback } from "./playback-provider";
 
@@ -131,7 +131,8 @@ export function LoopsView() {
             <li key={row.key}>
               <button type="button" data-testid="finished-row" className="tile flex w-full min-h-14 flex-col items-start bg-paper px-3 py-2 text-left" onClick={() => setOpen(row)}>
                 <span>{row.name}</span>
-                <span className="text-xs text-muted">Last finished {formatWhen(row.lastFinished)}</span>
+                <span className="text-xs text-muted">{loopVersionNote(row.configuration)}</span>
+                <span className="text-xs text-muted">Last finished {formatWhen(row.lastFinished)} · {formatListeningTime(row.seconds)}</span>
               </button>
             </li>
           ))}
@@ -145,6 +146,7 @@ export function LoopsView() {
             <li key={row.key}>
               <button type="button" data-testid="favorite-row" className="tile flex w-full min-h-14 flex-col items-start bg-paper px-3 py-2 text-left" onClick={() => setOpen(row)}>
                 <span>{row.name}</span>
+                <span className="text-xs text-muted">{loopVersionNote(row.configuration)}</span>
                 <span className="text-xs text-muted">
                   {formatListeningTime(row.seconds)}{row.finishes === 0 ? " · Not finished yet" : ""}
                 </span>

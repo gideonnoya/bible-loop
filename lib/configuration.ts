@@ -164,6 +164,14 @@ export function configurationKey(configuration: LoopConfiguration) {
   return JSON.stringify(canonicalize(configuration));
 }
 
+/** Translations and repeats that make one finished chapter different from another. */
+export function loopVersionNote(configuration: LoopConfiguration) {
+  const canonical = canonicalize(configuration);
+  const translations = canonical.translations.join(", ");
+  const repeats = Object.values(canonical.counts).some((count) => count > 1);
+  return repeats ? `${translations} · repeats` : translations;
+}
+
 export function loopLabel(configuration: LoopConfiguration) {
   const range = canonicalize(configuration).range;
   if (range.kind === "chapters") {

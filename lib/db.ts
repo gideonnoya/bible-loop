@@ -6,6 +6,7 @@ import {
   parseConfiguration,
   type LoopConfiguration,
 } from "./configuration";
+import { buildLoopHistory, versionIdentity, versionListeningSeconds } from "./loop-history";
 import { isUuid, type Actor } from "./device";
 import type { PlaybackEventInput } from "./events";
 
@@ -643,99 +644,36 @@ export async function listLoops(actor: Actor) {
       ORDER BY updated_at DESC
       LIMIT 1`,
   ]);
-  return assembleLoops(finishes, saved, secondsRows, lastRows);
-}
-
-function assembleLoops(finishes: Row[], saved: Row[], secondsRows: Row[], lastRows: Row[]) {
-  const seconds = new Map<string, number>();
-  for (const row of secondsRows) {
-    const configuration = asConfiguration(row.configuration);
-    const key = loopIdentity(configuration, String(row.configuration_key));
-    seconds.set(key, (seconds.get(key) ?? 0) + (Number(row.seconds) || 0));
-  }
-  const savedByKey = new Map<string, { id: string; name: string; favorite: boolean; configuration: LoopConfiguration }>();
-  for (const row of saved) {
-    const configuration = asConfiguration(row.configuration);
-    if (!configuration) continue;
-    const key = loopIdentity(configuration, String(row.configuration_key));
-    const favorite = Boolean(row.favorite);
-    const current = savedByKey.get(key);
-    if (!current) {
-      savedByKey.set(key, { id: String(row.id), name: String(row.name), favorite, configuration });
-      continue;
-    }
-    if (favorite && !current.favorite) {
-      savedByKey.set(key, { id: String(row.id), name: String(row.name), favorite: true, configuration });
-    }
-  }
-  const finished: LoopRow[] = [];
-  const finishByKey = new Map<string, { configuration: LoopConfiguration; lastFinished: string | null; finishes: number }>();
-  for (const row of finishes) {
-    const configuration = asConfiguration(row.configuration);
-    if (!configuration) continue;
-    const key = loopIdentity(configuration, String(row.configuration_key));
-    const lastFinished = row.last_finished ? new Date(String(row.last_finished)).toISOString() : null;
-    const count = Number(row.finishes) || 0;
-    const existing = finishByKey.get(key);
-    if (!existing) {
-      finishByKey.set(key, { configuration, lastFinished, finishes: count });
-      continue;
-    }
-    existing.finishes += count;
-    if (lastFinished && (!existing.lastFinished || lastFinished > existing.lastFinished)) {
-      existing.lastFinished = lastFinished;
-      existing.configuration = configuration;
-    }
-  }
-  for (const [key, row] of finishByKey) {
-    const savedLoop = savedByKey.get(key);
-    finished.push({
-      key,
-      name: savedLoop?.favorite ? savedLoop.name : loopLabel(row.configuration),
+  return buildLoopHistory({
+    finishes: finishes.map((row) => ({
+      configurationKey: String(row.configuration_key),
       configuration: row.configuration,
-      lastFinished: row.lastFinished,
-      finishes: row.finishes,
-      seconds: seconds.get(key) ?? 0,
-      savedId: savedLoop?.id ?? null,
-      favorite: savedLoop?.favorite ?? false,
-    });
-  }
-  finished.sort((a, b) => new Date(b.lastFinished ?? 0).getTime() - new Date(a.lastFinished ?? 0).getTime());
-  const favorites: LoopRow[] = [];
-  for (const [key, savedLoop] of savedByKey) {
-    if (!savedLoop.favorite) continue;
-    const match = finished.find((item) => item.key === key);
-    favorites.push({
-      key,
-      name: savedLoop.name,
-      configuration: savedLoop.configuration,
-      lastFinished: match?.lastFinished ?? null,
-      finishes: match?.finishes ?? 0,
-      seconds: seconds.get(key) ?? 0,
-      savedId: savedLoop.id,
-      favorite: true,
-    });
-  }
-  let lastListened: LoopRow | null = null;
-  if (lastRows[0]) {
-    const configuration = asConfiguration(lastRows[0].configuration);
-    if (configuration) {
-      const key = loopIdentity(configuration, String(lastRows[0].configuration_key));
-      const savedLoop = savedByKey.get(key);
-      const match = finished.find((item) => item.key === key);
-      lastListened = {
-        key,
-        name: savedLoop?.favorite ? savedLoop.name : loopLabel(configuration),
-        configuration,
-        lastFinished: match?.lastFinished ?? null,
-        finishes: match?.finishes ?? 0,
-        seconds: seconds.get(key) ?? 0,
-        savedId: savedLoop?.id ?? (lastRows[0].saved_loop_id ? String(lastRows[0].saved_loop_id) : null),
-        favorite: savedLoop?.favorite ?? false,
-      };
-    }
-  }
-  return { finished, favorites, lastListened };
+      finishes: Number(row.finishes) || 0,
+      lastFinished: row.last_finished ? String(row.last_finished) : null,
+    })),
+    seconds: secondsRows.map((row) => ({
+      configurationKey: String(row.configuration_key),
+      configuration: row.configuration,
+      seconds: Number(row.seconds) || 0,
+    })),
+    saved: saved.flatMap((row) => {
+      if (row.id == null || row.name == null) return [];
+      return [{
+        id: String(row.id),
+        name: String(row.name),
+        configurationKey: String(row.configuration_key),
+        configuration: row.configuration,
+        favorite: Boolean(row.favorite),
+      }];
+    }),
+    last: lastRows[0]
+      ? {
+          configurationKey: String(lastRows[0].configuration_key),
+          configuration: lastRows[0].configuration,
+          savedLoopId: lastRows[0].saved_loop_id ? String(lastRows[0].saved_loop_id) : null,
+        }
+      : null,
+  });
 }
 
 export async function discover(actor: Actor, limit = 5) {
@@ -758,7 +696,7 @@ export async function discover(actor: Actor, limit = 5) {
 }
 
 function sameLoop(configuration: LoopConfiguration | null, storedKey: string, key: string) {
-  return loopIdentity(configuration, storedKey) === key || storedKey === key;
+  return versionIdentity(storedKey, configuration) === versionIdentity(key, null);
 }
 
 export async function loopStats(actor: Actor, key: string) {
@@ -796,12 +734,17 @@ export async function loopStats(actor: Actor, key: string) {
       )
       GROUP BY configuration_key, book, chapter, verse`,
   ]);
-  let seconds = 0;
+  const seconds = versionListeningSeconds(
+    eventGroups.map((row) => ({
+      configurationKey: String(row.configuration_key),
+      configuration: row.configuration,
+      seconds: Number(row.seconds) || 0,
+    })),
+    key,
+  );
   let plays = 0;
   for (const row of eventGroups) {
-    const configuration = asConfiguration(row.configuration);
-    if (!sameLoop(configuration, String(row.configuration_key), key)) continue;
-    seconds += Number(row.seconds) || 0;
+    if (!sameLoop(asConfiguration(row.configuration), String(row.configuration_key), key)) continue;
     plays += Number(row.plays) || 0;
   }
   let finishes = 0;

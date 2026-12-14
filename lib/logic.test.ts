@@ -11,6 +11,7 @@ import {
   toggleVerseTranslations,
   translationsForVerse,
 } from "./configuration";
+import { buildLoopHistory, versionListeningSeconds } from "./loop-history";
 import { clipEndedEarly, clipHasNoAudio, playbackOutline, resolvePlayable, resumeCursor, stepCursor } from "./playback-logic";
 import { looksLikeDecodableAudio } from "./audio-bytes";
 import { bookDownloadKeys } from "./client-api";
@@ -208,6 +209,54 @@ test("a pass finishes on the verses the translation has", () => {
   assert.equal(resolved.playable, true);
   assert.equal(resolved.finishes, 0);
   assert.equal(english.verses[resolved.cursor.verseIndex]?.verse, 1);
+});
+
+test("finished chapter versions keep their own listening time", () => {
+  const chapter = (translations: ["ESV"] | ["ESV", "PDT", "HSV"], counts: Record<string, number> = {}) => ({
+    range: { kind: "chapters" as const, book: "MAT", chapters: [1] },
+    translations,
+    counts,
+  });
+  const first = chapter(["ESV", "PDT", "HSV"]);
+  const changed = chapter(["ESV"], { "MAT.1.1": 4 });
+  const firstKey = configurationKey(first);
+  const changedKey = configurationKey(changed);
+  const history = buildLoopHistory({
+    finishes: [
+      { configurationKey: firstKey, configuration: changed, finishes: 2, lastFinished: "2026-12-01T10:00:00.000Z" },
+      { configurationKey: changedKey, configuration: changed, finishes: 1, lastFinished: "2026-12-14T10:00:00.000Z" },
+    ],
+    seconds: [
+      { configurationKey: firstKey, configuration: changed, seconds: 50 },
+      { configurationKey: changedKey, configuration: changed, seconds: 70 },
+    ],
+    saved: [
+      { id: "saved-1", name: "Morning", configurationKey: firstKey, configuration: first, favorite: true },
+      { id: "saved-2", name: "Morning", configurationKey: changedKey, configuration: changed, favorite: true },
+    ],
+    last: { configurationKey: changedKey, configuration: changed, savedLoopId: "saved-2" },
+  });
+  assert.equal(history.finished.length, 2);
+  const original = history.finished.find((row) => row.key === firstKey);
+  const next = history.finished.find((row) => row.key === changedKey);
+  assert.equal(original?.seconds, 50);
+  assert.equal(original?.finishes, 2);
+  assert.equal(original?.configuration.translations.join(","), "ESV,PDT,HSV");
+  assert.equal(next?.seconds, 70);
+  assert.equal(next?.finishes, 1);
+  assert.equal(history.favorites.find((row) => row.key === firstKey)?.seconds, 50);
+  assert.equal(history.favorites.find((row) => row.key === changedKey)?.seconds, 70);
+  assert.equal(history.lastListened?.seconds, 70);
+  assert.equal(
+    versionListeningSeconds(
+      [
+        { configurationKey: firstKey, configuration: changed, seconds: 50 },
+        { configurationKey: changedKey, configuration: changed, seconds: 70 },
+      ],
+      firstKey,
+    ),
+    50,
+  );
 });
 
 test("resume starts the verse over, not a later translation", () => {
