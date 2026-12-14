@@ -13,6 +13,7 @@ import {
 } from "react";
 import {
   SPEEDS,
+  TRANSLATION_IDS,
   TRANSLATIONS,
   bookByCode,
   bookName,
@@ -27,6 +28,7 @@ import { applyAppColor, DEFAULT_APP_COLOR, DEFAULT_COLORS, PAPER, parseColorSett
 import {
   bookHasDownload,
   downloadAudioFile,
+  forgetAudioFile,
   enqueue,
   flushQueue,
   getAnonId,
@@ -67,7 +69,7 @@ import {
   verseWindow,
   type TimingAdjustments,
 } from "@/lib/timings";
-import { verseClipUrl } from "@/lib/verse-clips";
+import { dropChapterAudio, verseClipUrl } from "@/lib/verse-clips";
 
 export type Exposure = { plays: number; seconds: number };
 
@@ -107,6 +109,7 @@ type EngineState = {
   playNonce: number;
   finishSerial: number;
   download: DownloadState | null;
+  downloadsTick: number;
   historyTick: number;
   appColor: string;
   paperColor: string;
@@ -155,6 +158,7 @@ type PlaybackValue = EngineState & {
   openShared: (encoded: string) => void;
   playConfiguration: (configuration: LoopConfiguration) => void;
   downloadBook: (book: string, translations: TranslationId[]) => Promise<void>;
+  removeBookDownload: (book: string) => Promise<void>;
   setColors: (colors: ColorSettings) => void;
   setAppColor: (hex: string) => void;
   setPaperColor: (hex: string) => void;
@@ -273,6 +277,7 @@ function initialState(): EngineState {
     playNonce: 0,
     finishSerial: 0,
     download: null,
+    downloadsTick: 0,
     historyTick: 0,
     appColor: DEFAULT_APP_COLOR,
     paperColor: PAPER,
@@ -613,8 +618,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         if (cancelled || token !== tokenRef.current) return;
         startClip(nextIndex, next.finishedPass);
         advancing = false;
-      }).catch(() => {
-        if (!cancelled) markOffline(step.verse);
+      }).catch((error: unknown) => {
+        if (!cancelled && !(error instanceof Error && error.message === "cancelled")) markOffline(step.verse);
         advancing = false;
       });
     };
@@ -639,8 +644,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           if (!step.url) void warm(step).catch(() => undefined);
         }
         startClip(index, false);
-      } catch {
-        if (!cancelled && token === tokenRef.current) markOffline(first.verse);
+      } catch (error) {
+        if (!cancelled && token === tokenRef.current && !(error instanceof Error && error.message === "cancelled")) {
+          markOffline(first.verse);
+        }
       }
     };
     void run();
@@ -958,6 +965,37 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         setState((engine) => ({ ...engine, sharePrompt: configuration }));
       },
       playConfiguration: (configuration) => applyConfiguration(configuration, true),
+      removeBookDownload: async (book) => {
+        if (!bookByCode(book)) return;
+        const files = bookAudioFiles(book, [...TRANSLATION_IDS]);
+        for (const file of files) {
+          const fileset = TRANSLATIONS[file.translation].fileset;
+          dropChapterAudio(fileset, file.file);
+          await forgetAudioFile(fileset, file.file);
+        }
+        const current = stateRef.current;
+        const active = current.offline?.book === book
+          || current.displayBook === book
+          || flattenRange(current.configuration.range).some((verse) => verse.book === book);
+        if (active && audioRef.current) {
+          audioRef.current.pause();
+          audioRef.current.removeAttribute("src");
+          audioRef.current.load();
+        }
+        setState((engine) => {
+          const playingBook = engine.offline?.book === book
+            || engine.displayBook === book
+            || flattenRange(engine.configuration.range).some((verse) => verse.book === book);
+          return {
+            ...engine,
+            playing: playingBook ? false : engine.playing,
+            offline: engine.offline?.book === book ? null : engine.offline,
+            playNonce: playingBook ? engine.playNonce + 1 : engine.playNonce,
+            download: engine.download?.book === book ? null : engine.download,
+            downloadsTick: engine.downloadsTick + 1,
+          };
+        });
+      },
       downloadBook: async (book, translations) => {
         const active = stateRef.current.download;
         if (active && !active.error && active.done < active.total) return;

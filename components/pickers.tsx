@@ -5,6 +5,7 @@ import * as Progress from "@radix-ui/react-progress";
 import * as ToggleGroup from "@radix-ui/react-toggle-group";
 import { useState } from "react";
 import { BOOKS, DEFAULT_TRANSLATION_ORDER, TRANSLATIONS, bookName, chapterKey, type TranslationId } from "@/lib/bible";
+import { bookHasDownload } from "@/lib/client-api";
 import { exposureColor, readableOn } from "@/lib/color";
 import { usePlayback } from "./playback-provider";
 
@@ -77,10 +78,12 @@ function BookDownloadDialog({ book, onClose }: { book: string; onClose: () => vo
     : null;
   const busy = Boolean(current && !current.error && current.done < current.total) || Boolean(other);
   const percent = current && current.total > 0 ? Math.round((current.done / current.total) * 100) : 0;
+  const saved = bookHasDownload(book, [...DEFAULT_TRANSLATION_ORDER]);
   const status = current?.error
     ?? (other ? `${other.label} is still saving.` : null)
     ?? (current && current.total > 0 && current.done >= current.total ? "Saved" : null)
-    ?? (current && current.total > 0 ? `${current.done} of ${current.total}` : "Choose the translations to save.");
+    ?? (current && current.total > 0 ? `${current.done} of ${current.total}` : null)
+    ?? (saved ? "Saved on this device." : "Choose the translations to save.");
 
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -126,6 +129,17 @@ function BookDownloadDialog({ book, onClose }: { book: string; onClose: () => vo
           >
             {busy && current ? "Saving" : "Save"}
           </button>
+          {saved ? (
+            <button
+              type="button"
+              data-testid="remove-book-download"
+              className="chip mt-2 min-h-11 px-4 text-sm text-ink disabled:opacity-50"
+              disabled={Boolean(current && !current.error && current.done < current.total)}
+              onClick={() => { void playback.removeBookDownload(book); }}
+            >
+              Remove download
+            </button>
+          ) : null}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

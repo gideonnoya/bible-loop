@@ -12,6 +12,8 @@ import {
   translationsForVerse,
 } from "./configuration";
 import { resumeCursor, stepCursor } from "./playback-logic";
+import { looksLikeDecodableAudio } from "./audio-bytes";
+import { bookDownloadKeys } from "./client-api";
 import { bookAudioFiles, chapterTiming, chapterVerseNumbers, verseWindow } from "./timings";
 import { encodeWavClip } from "./verse-clips";
 
@@ -55,6 +57,31 @@ test("a verse clip is only that verse, not the whole chapter", () => {
     assert.equal(buffer.byteLength, 44 + 8000);
     assert.equal(view.getInt16(44, true), 0x3fff);
   });
+});
+
+test("bytes that are not an audio file are not decoded", () => {
+  assert.equal(looksLikeDecodableAudio(new Uint8Array(32).buffer), false);
+  const stub = new Uint8Array(64);
+  stub.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 1]);
+  assert.equal(looksLikeDecodableAudio(stub.buffer), false);
+  const tagged = new Uint8Array(256);
+  tagged.set([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0]);
+  assert.equal(looksLikeDecodableAudio(tagged.buffer), true);
+  const frame = new Uint8Array(128);
+  frame.set([0xff, 0xfb, 0x90, 0x00]);
+  assert.equal(looksLikeDecodableAudio(frame.buffer), true);
+  const noise = new Uint8Array(256);
+  noise[0] = 1;
+  assert.equal(looksLikeDecodableAudio(noise.buffer), false);
+});
+
+test("removing a book download targets every saved chapter file", () => {
+  const keys = bookDownloadKeys("PHM", ["ESV", "HSV"]);
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0].startsWith("ENGESVN1DA/"), true);
+  assert.equal(keys[1].startsWith("NLDHSVN1DA/"), true);
+  assert.equal(keys.every((key) => key.endsWith(".mp3")), true);
+  assert.equal(bookDownloadKeys("MAT", ["PDT"]).length, 28);
 });
 
 test("a book download keeps one file for each chosen translation and chapter", () => {

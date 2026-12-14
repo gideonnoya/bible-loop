@@ -1,4 +1,7 @@
-import { readAudioBytes } from "./client-api";
+import { looksLikeDecodableAudio } from "./audio-bytes";
+import { forgetAudioFile, readAudioBytes } from "./client-api";
+
+const DECODE_LIMIT_MS = 15_000;
 
 export type PcmBuffer = {
   sampleRate: number;
@@ -50,21 +53,58 @@ async function chapterBuffer(fileset: string, file: string) {
   const key = `${fileset}/${file}`;
   const cached = chapters.get(key);
   if (cached) return cached;
-  const pending = (async () => {
-    const bytes = await readAudioBytes(fileset, file);
-    if (!bytes) throw new Error("missing");
-    const context = new AudioContext();
-    try {
-      return await context.decodeAudioData(bytes.slice(0));
-    } finally {
-      await context.close();
-    }
-  })().catch((error: unknown) => {
-    chapters.delete(key);
+  const pending = loadChapter(fileset, file, () => chapters.get(key) === pending).catch((error: unknown) => {
+    if (chapters.get(key) === pending) chapters.delete(key);
     throw error;
   });
   chapters.set(key, pending);
   return pending;
+}
+
+async function loadChapter(fileset: string, file: string, owns: () => boolean) {
+  const saved = await readAudioBytes(fileset, file);
+  if (saved) {
+    try {
+      return await decodeAudio(saved);
+    } catch {
+      if (!owns()) throw new Error("cancelled");
+      await forgetAudioFile(fileset, file);
+    }
+  }
+  if (!owns()) throw new Error("cancelled");
+  const fresh = await readAudioBytes(fileset, file, { ignoreCache: true });
+  if (!fresh) throw new Error("missing");
+  return decodeAudio(fresh);
+}
+
+async function decodeAudio(bytes: ArrayBuffer) {
+  if (!looksLikeDecodableAudio(bytes)) throw new Error("undecodable");
+  const context = new AudioContext();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const decoded = context.decodeAudioData(bytes.slice(0));
+  void decoded.catch(() => undefined);
+  try {
+    return await Promise.race([
+      decoded,
+      new Promise<AudioBuffer>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("decode-timeout")), DECODE_LIMIT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    await context.close().catch(() => undefined);
+  }
+}
+
+export function dropChapterAudio(fileset: string, file: string) {
+  const prefix = `${fileset}/${file}`;
+  chapters.delete(prefix);
+  for (const [key, url] of clips) {
+    if (key.startsWith(`${prefix}/`)) {
+      URL.revokeObjectURL(url);
+      clips.delete(key);
+    }
+  }
 }
 
 export async function verseClipUrl(fileset: string, file: string, start: number, end: number) {

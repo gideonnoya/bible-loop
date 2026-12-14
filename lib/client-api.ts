@@ -1,8 +1,8 @@
-import { TRANSLATIONS, bookByCode, type TranslationId, type VerseRef } from "./bible";
+import { TRANSLATIONS, type TranslationId, type VerseRef } from "./bible";
 import type { ColorSettings } from "./color";
 import type { LoopConfiguration } from "./configuration";
 import type { PlaybackEventInput } from "./events";
-import { chapterTiming } from "./timings";
+import { bookAudioFiles } from "./timings";
 
 const ANON_KEY = "bible-loop-anon-id";
 const SESSION_KEY = "bible-loop-session";
@@ -204,8 +204,8 @@ export async function cachedAudioSource(fileset: string, file: string) {
   return URL.createObjectURL(await hit.blob());
 }
 
-export async function readAudioBytes(fileset: string, file: string) {
-  if (typeof caches !== "undefined" && (await isAudioCached(fileset, file))) {
+export async function readAudioBytes(fileset: string, file: string, options?: { ignoreCache?: boolean }) {
+  if (!options?.ignoreCache && typeof caches !== "undefined" && (await isAudioCached(fileset, file))) {
     const cache = await caches.open(AUDIO_CACHE);
     const hit = await cache.match(audioRequest(fileset, file));
     if (hit) return hit.arrayBuffer();
@@ -216,6 +216,36 @@ export async function readAudioBytes(fileset: string, file: string) {
   );
   if (!response.ok) return null;
   return response.arrayBuffer();
+}
+
+export async function forgetAudioFile(fileset: string, file: string) {
+  if (typeof caches !== "undefined") {
+    const cache = await caches.open(AUDIO_CACHE);
+    await cache.delete(audioRequest(fileset, file));
+  }
+  const current = readDownloadKeys();
+  current.delete(downloadStorageKey(fileset, file));
+  localStorage.setItem(DOWNLOADS_KEY, JSON.stringify([...current]));
+}
+
+export function downloadStorageKey(fileset: string, file: string) {
+  return `${fileset}/${file}`;
+}
+
+export function bookDownloadKeys(book: string, translations: TranslationId[]) {
+  return bookAudioFiles(book, translations).map((entry) =>
+    downloadStorageKey(TRANSLATIONS[entry.translation].fileset, entry.file),
+  );
+}
+
+function readDownloadKeys() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(DOWNLOADS_KEY) || "[]") as unknown;
+    if (!Array.isArray(parsed)) return new Set<string>();
+    return new Set<string>(parsed.filter((item) => typeof item === "string"));
+  } catch {
+    return new Set<string>();
+  }
 }
 
 const signedUrls = new Map<string, { url: string; expires: number }>();
@@ -238,23 +268,14 @@ export async function resolveAudioSource(fileset: string, file: string) {
 }
 
 function rememberDownload(fileset: string, file: string) {
-  const current = new Set<string>(JSON.parse(localStorage.getItem(DOWNLOADS_KEY) || "[]"));
-  current.add(`${fileset}/${file}`);
+  const current = readDownloadKeys();
+  current.add(downloadStorageKey(fileset, file));
   localStorage.setItem(DOWNLOADS_KEY, JSON.stringify([...current]));
 }
 
 export function bookHasDownload(book: string, translations: TranslationId[]) {
-  const saved = new Set<string>(JSON.parse(localStorage.getItem(DOWNLOADS_KEY) || "[]"));
-  const meta = bookByCode(book);
-  if (!meta) return false;
-  for (let chapter = 1; chapter <= meta.chapters; chapter += 1) {
-    for (const translation of translations) {
-      const timing = chapterTiming(translation, book, chapter);
-      if (!timing) continue;
-      if (saved.has(`${TRANSLATIONS[translation].fileset}/${timing.file}`)) return true;
-    }
-  }
-  return false;
+  const saved = readDownloadKeys();
+  return bookDownloadKeys(book, translations).some((key) => saved.has(key));
 }
 
 export async function downloadAudioFile(fileset: string, file: string) {
