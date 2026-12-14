@@ -11,7 +11,7 @@ import {
   toggleVerseTranslations,
   translationsForVerse,
 } from "./configuration";
-import { resumeCursor, stepCursor } from "./playback-logic";
+import { clipEndedEarly, clipHasNoAudio, resumeCursor, stepCursor } from "./playback-logic";
 import { looksLikeDecodableAudio } from "./audio-bytes";
 import { bookDownloadKeys } from "./client-api";
 import { bookAudioFiles, chapterTiming, chapterVerseNumbers, verseWindow } from "./timings";
@@ -164,6 +164,17 @@ test("a verse can keep several translations while the next verse keeps its own",
   assert.deepEqual(cursor, { verseIndex: 0, repeatIndex: 0, translationIndex: 2 });
   cursor = stepCursor(cursor, 2, perVerse, [1, 1]).cursor;
   assert.deepEqual(cursor, { verseIndex: 1, repeatIndex: 0, translationIndex: 0 });
+});
+
+test("a clip that ends before it plays does not skip ahead", () => {
+  assert.equal(clipEndedEarly(20, 0, 6), true);
+  assert.equal(clipEndedEarly(30, 0, 0.02), true);
+  assert.equal(clipEndedEarly(40, 0.01, 8), true);
+  assert.equal(clipEndedEarly(400, 2.4, 6), false);
+  assert.equal(clipEndedEarly(200, 0.4, 0.45), false);
+  assert.equal(clipHasNoAudio(0.02), true);
+  assert.equal(clipHasNoAudio(Number.NaN), false);
+  assert.equal(clipHasNoAudio(6), false);
 });
 
 test("resume starts the verse over, not a later translation", () => {

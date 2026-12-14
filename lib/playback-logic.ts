@@ -90,6 +90,17 @@ export function resolvePlayable(
   return { cursor: current, finishes, playable: false };
 }
 
+/** A clip that ends before it has played would otherwise chain into the next verse immediately. */
+export function clipEndedEarly(elapsedMs: number, currentTime: number, duration: number) {
+  if (elapsedMs < 120 && currentTime < 0.05) return true;
+  return duration > 0.5 && currentTime < 0.2;
+}
+
+/** A decoded clip with almost no audio is a truncated file, not a finished verse. */
+export function clipHasNoAudio(duration: number) {
+  return Number.isFinite(duration) && duration < 0.05;
+}
+
 export function currentVerse(configuration: LoopConfiguration, cursor: Cursor): VerseRef | null {
   const verses = flattenRange(configuration.range);
   return verses[cursor.verseIndex] ?? null;

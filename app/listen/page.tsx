@@ -15,12 +15,12 @@ export default function ListenPage() {
 
 function ListenRoute() {
   const params = useSearchParams();
-  const playback = usePlayback();
+  const { ready, openShared } = usePlayback();
   const loop = params.get("loop");
   useEffect(() => {
-    if (!playback.ready || !loop) return;
-    playback.openShared(loop);
-  }, [playback, loop]);
-  if (!playback.ready) return <div className="min-h-dvh bg-paper" />;
+    if (!ready) return;
+    openShared(loop);
+  }, [ready, openShared, loop]);
+  if (!ready) return <div className="min-h-dvh bg-paper" />;
   return <ScriptureView />;
 }

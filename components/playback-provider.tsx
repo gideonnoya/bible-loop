@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -57,7 +58,7 @@ import {
   type VerseSelection,
 } from "@/lib/configuration";
 import type { PlaybackEventInput } from "@/lib/events";
-import { currentVerse, resolvePlayable, resumeCursor, stepCursor } from "@/lib/playback-logic";
+import { clipEndedEarly, clipHasNoAudio, currentVerse, resolvePlayable, resumeCursor, stepCursor } from "@/lib/playback-logic";
 import {
   bookAudioFiles,
   chapterTiming,
@@ -153,9 +154,9 @@ type PlaybackValue = EngineState & {
   setTranslations: (translations: TranslationId[]) => void;
   toggleVerseTranslation: (id: TranslationId) => void;
   saveCurrent: (name: string, favorite: boolean) => Promise<void>;
-  acceptShare: (name: string | null) => Promise<void>;
+  acceptShare: (name: string | null) => Promise<boolean>;
   dismissShare: () => void;
-  openShared: (encoded: string) => void;
+  openShared: (encoded: string | null) => void;
   playConfiguration: (configuration: LoopConfiguration) => void;
   downloadBook: (book: string, translations: TranslationId[]) => Promise<void>;
   removeBookDownload: (book: string) => Promise<void>;
@@ -290,6 +291,7 @@ function initialState(): EngineState {
 }
 
 export function PlaybackProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const boot = useSyncExternalStore(subscribeBoot, readBoot, () => null);
   const [state, setState] = useState<EngineState>(initialState);
   const [appliedBoot, setAppliedBoot] = useState<string | null>(null);
@@ -486,40 +488,36 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       end: number;
       fileset: string;
       file: string;
-      url?: string;
+      finishedPass: boolean;
     };
-    const steps: Step[] = [];
-    let walk = { verseIndex: 0, repeatIndex: 0, translationIndex: 0 };
-    const limit = verses.length * Math.max(...translationCounts, 1) * 99 + 8;
-    for (let attempt = 0; attempt < limit; attempt += 1) {
-      const playable = resolvePlayable(configuration, walk, timing);
-      if (!playable.playable) break;
-      walk = playable.cursor;
-      const verse = verses[walk.verseIndex];
-      const translation = lists[walk.verseIndex]?.[walk.translationIndex];
+    const describe = (
+      cursor: { verseIndex: number; repeatIndex: number; translationIndex: number },
+      finishedPass: boolean,
+    ): Step | null => {
+      const playable = resolvePlayable(configuration, cursor, timing);
+      if (!playable.playable) return null;
+      const verse = verses[playable.cursor.verseIndex];
+      const translation = lists[playable.cursor.verseIndex]?.[playable.cursor.translationIndex];
       const chapter = translation ? chapterTiming(translation, verse.book, verse.chapter) : null;
       const window = translation ? verseWindow(translation, verse, timing) : null;
-      if (!verse || !translation || !chapter || !window) break;
-      steps.push({
-        cursor: { ...walk },
+      if (!verse || !translation || !chapter || !window) return null;
+      return {
+        cursor: { ...playable.cursor },
         verse,
         translation,
         start: window.start,
         end: window.end,
         fileset: TRANSLATIONS[translation].fileset,
         file: chapter.file,
-      });
-      const next = stepCursor(walk, verses.length, translationCounts, counts);
-      if (next.finishedPass) break;
-      walk = next.cursor;
-    }
-    const sameCursor = (
-      left: { verseIndex: number; repeatIndex: number; translationIndex: number },
-      right: { verseIndex: number; repeatIndex: number; translationIndex: number },
-    ) => left.verseIndex === right.verseIndex && left.repeatIndex === right.repeatIndex && left.translationIndex === right.translationIndex;
-    const starting = resolvePlayable(configuration, stateRef.current.cursor, timing);
-    let index = steps.findIndex((step) => sameCursor(step.cursor, starting.cursor));
-    if (index < 0) index = 0;
+        finishedPass,
+      };
+    };
+    const after = (step: Step): Step | null => {
+      const next = stepCursor(step.cursor, verses.length, translationCounts, counts);
+      return describe(next.cursor, next.finishedPass);
+    };
+    const clipKey = (step: Step) => `${step.fileset}/${step.file}/${step.start.toFixed(3)}/${step.end.toFixed(3)}`;
+    const urls = new Map<string, string>();
 
     const markOffline = (verse: VerseRef) => {
       setState((current) => ({
@@ -532,16 +530,19 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         },
       }));
     };
+    let active: Step | null = null;
+    let startedAt = 0;
     const warm = async (step: Step) => {
-      if (step.url) return step.url;
+      const key = clipKey(step);
+      const existing = urls.get(key);
+      if (existing) return existing;
       const url = await verseClipUrl(step.fileset, step.file, step.start, step.end);
-      step.url = url;
+      urls.set(key, url);
       return url;
     };
-    const startClip = (nextIndex: number, finishedPass: boolean) => {
-      const step = steps[nextIndex];
-      if (!step?.url) return;
-      index = nextIndex;
+    const startClip = (step: Step, url: string) => {
+      active = step;
+      startedAt = performance.now();
       segmentRef.current = {
         start: 0,
         end: Math.max(step.end - step.start, 0.05),
@@ -552,7 +553,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       };
       audio.playbackRate = stateRef.current.speed;
       audio.preservesPitch = true;
-      audio.src = step.url;
+      audio.src = url;
       try {
         audio.currentTime = 0;
       } catch {
@@ -570,26 +571,32 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         navigator.mediaSession.playbackState = "playing";
       }
       if (stateRef.current.ready) {
-        if (finishedPass) void enqueue({ kind: "finish", configuration }).then(() => refreshStats());
+        if (step.finishedPass) void enqueue({ kind: "finish", configuration }).then(() => refreshStats());
         void enqueue({ kind: "last", configuration, verse: step.verse });
       }
       setState((engine) => ({
         ...engine,
         cursor: step.cursor,
-        passCompleted: engine.passCompleted || finishedPass,
+        passCompleted: engine.passCompleted || step.finishedPass,
         displayBook: step.verse.book,
         displayChapter: step.verse.chapter,
         centerToken: engine.centerToken + 1,
         offline: null,
       }));
-      const follow = steps[(nextIndex + 1) % steps.length];
-      if (follow && !follow.url) void warm(follow);
+      const follow = after(step);
+      if (follow) void warm(follow).catch(() => undefined);
     };
     const onEnded = () => {
-      if (cancelled || token !== tokenRef.current || advancing) return;
-      if (audio.duration > 0.5 && audio.currentTime < 0.2) return;
-      const current = steps[index];
-      if (!current) return;
+      if (cancelled || token !== tokenRef.current || advancing || !active) return;
+      if (clipHasNoAudio(audio.duration)) {
+        setState((engine) => ({ ...engine, playing: false }));
+        return;
+      }
+      if (clipEndedEarly(performance.now() - startedAt, audio.currentTime, audio.duration)) {
+        if (audio.paused && audio.duration > 0.5) void audio.play().catch(() => undefined);
+        return;
+      }
+      const current = active;
       advancing = true;
       recordSegment(true);
       const sleepUntil = stateRef.current.sleepUntil;
@@ -598,25 +605,21 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         advancing = false;
         return;
       }
-      const next = stepCursor(current.cursor, verses.length, translationCounts, counts);
-      let nextIndex = 0;
-      if (!next.finishedPass) {
-        const found = steps.findIndex((step) => sameCursor(step.cursor, next.cursor));
-        nextIndex = found < 0 ? 0 : found;
-      }
-      const step = steps[nextIndex];
+      const step = after(current);
       if (!step) {
+        setState((engine) => ({ ...engine, playing: false }));
         advancing = false;
         return;
       }
-      if (step.url) {
-        startClip(nextIndex, next.finishedPass);
+      const cached = urls.get(clipKey(step));
+      if (cached) {
+        startClip(step, cached);
         advancing = false;
         return;
       }
-      void warm(step).then(() => {
+      void warm(step).then((url) => {
         if (cancelled || token !== tokenRef.current) return;
-        startClip(nextIndex, next.finishedPass);
+        startClip(step, url);
         advancing = false;
       }).catch((error: unknown) => {
         if (!cancelled && !(error instanceof Error && error.message === "cancelled")) markOffline(step.verse);
@@ -633,17 +636,15 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     audio.addEventListener("ended", onEnded);
     audio.addEventListener("timeupdate", onTime);
     const run = async () => {
-      if (steps.length === 0) return;
-      const first = steps[index];
+      const first = describe(stateRef.current.cursor, false);
+      if (!first) {
+        setState((engine) => ({ ...engine, playing: false }));
+        return;
+      }
       try {
-        await warm(first);
+        const url = await warm(first);
         if (cancelled || token !== tokenRef.current) return;
-        await Promise.all(steps.filter((step) => step.fileset === first.fileset && step.file === first.file).map((step) => warm(step)));
-        if (cancelled || token !== tokenRef.current) return;
-        for (const step of steps) {
-          if (!step.url) void warm(step).catch(() => undefined);
-        }
-        startClip(index, false);
+        startClip(first, url);
       } catch (error) {
         if (!cancelled && token === tokenRef.current && !(error instanceof Error && error.message === "cancelled")) {
           markOffline(first.verse);
@@ -734,6 +735,36 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       centerToken: 0,
     }));
   }, []);
+
+  const stripLoopParam = useCallback(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("loop")) return;
+    url.searchParams.delete("loop");
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    router.replace(next, { scroll: false });
+  }, [router]);
+
+  const openShared = useCallback((encoded: string | null) => {
+    if (!encoded) {
+      openedSharedLoop = null;
+      return;
+    }
+    if (openedSharedLoop === encoded) return;
+    const configuration = decodeLoop(encoded);
+    if (!configuration) {
+      openedSharedLoop = encoded;
+      stripLoopParam();
+      return;
+    }
+    openedSharedLoop = encoded;
+    const same = configurationKey(state.configuration) === configurationKey(configuration);
+    if (!state.engaged || state.passCompleted || same) {
+      if (!same) applyConfiguration(configuration, true);
+      stripLoopParam();
+      return;
+    }
+    setState((engine) => ({ ...engine, sharePrompt: configuration }));
+  }, [applyConfiguration, state.configuration, state.engaged, state.passCompleted, stripLoopParam]);
 
   const value = useMemo<PlaybackValue>(() => {
     const playingVerse = currentVerse(state.configuration, state.cursor);
@@ -940,30 +971,24 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         setState((engine) => ({ ...engine, engaged: true, historyTick: engine.historyTick + 1 }));
       },
       acceptShare: async (name) => {
-        const prompt = state.sharePrompt;
-        if (!prompt) return;
-        if (name) await saveLoopRequest(name, state.configuration, true);
+        const prompt = stateRef.current.sharePrompt;
+        if (!prompt) return false;
+        if (name) {
+          try {
+            await saveLoopRequest(name, stateRef.current.configuration, true);
+          } catch {
+            return false;
+          }
+        }
         applyConfiguration(prompt, true);
         stripLoopParam();
+        return true;
       },
       dismissShare: () => {
         setState((current) => ({ ...current, sharePrompt: null }));
         stripLoopParam();
       },
-      openShared: (encoded) => {
-        if (openedSharedLoop === encoded) return;
-        const configuration = decodeLoop(encoded);
-        if (!configuration) return;
-        openedSharedLoop = encoded;
-        const current = state;
-        const same = configurationKey(current.configuration) === configurationKey(configuration);
-        if (!current.engaged || current.passCompleted || same) {
-          if (!same) applyConfiguration(configuration, true);
-          stripLoopParam();
-          return;
-        }
-        setState((engine) => ({ ...engine, sharePrompt: configuration }));
-      },
+      openShared,
       playConfiguration: (configuration) => applyConfiguration(configuration, true),
       removeBookDownload: async (book) => {
         if (!bookByCode(book)) return;
@@ -1063,7 +1088,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       },
       refreshStats,
     };
-  }, [applyConfiguration, applyDefaultColors, refreshStats, state]);
+  }, [applyConfiguration, applyDefaultColors, openShared, refreshStats, state, stripLoopParam]);
 
   return (
     <PlaybackContext.Provider value={value}>
@@ -1071,14 +1096,6 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       <audio ref={audioRef} data-testid="audio" preload="auto" className="hidden" />
     </PlaybackContext.Provider>
   );
-}
-
-function stripLoopParam() {
-  const url = new URL(window.location.href);
-  if (!url.searchParams.has("loop")) return;
-  url.searchParams.delete("loop");
-  const next = `${url.pathname}${url.search}${url.hash}`;
-  window.history.replaceState(null, "", next);
 }
 
 export function usePlayback() {

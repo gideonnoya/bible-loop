@@ -206,11 +206,15 @@ function ShareLoop({ configuration }: { configuration: LoopConfiguration }) {
           try {
             await navigator.share({ title: "Bible Loop", url: link });
             return;
-          } catch {
-            /* fall through to copy when share is dismissed or unavailable */
+          } catch (error) {
+            if (error instanceof DOMException && error.name === "AbortError") return;
           }
         }
-        await navigator.clipboard.writeText(link);
+        try {
+          await navigator.clipboard.writeText(link);
+        } catch {
+          return;
+        }
         setCopied(true);
         window.setTimeout(() => setCopied(false), 1500);
       }}
