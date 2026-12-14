@@ -6,7 +6,9 @@ import {
   decodeLoop,
   defaultConfiguration,
   encodeLoop,
+  finishedVersionSummary,
   flattenRange,
+  loopVersionNote,
   parseConfiguration,
   toggleVerseTranslations,
   translationsForVerse,
@@ -257,6 +259,53 @@ test("finished chapter versions keep their own listening time", () => {
     ),
     50,
   );
+});
+
+test("a finished version names its translations and repeated verses in ranges", () => {
+  const counts: Record<string, number> = {};
+  for (const verse of [1, 2, 3, 4, 8, 9]) counts[`MAT.1.${verse}`] = 4;
+  counts["MAT.1.6"] = 2;
+  const repeated = {
+    range: { kind: "chapters" as const, book: "MAT", chapters: [1] },
+    translations: ["ESV", "PDT", "HSV"] as ["ESV", "PDT", "HSV"],
+    verseTranslations: { "MAT.1.10": ["HSV" as const], "MAT.1.11": ["HSV" as const], "MAT.1.12": ["HSV" as const] },
+    counts,
+  };
+  assert.equal(loopVersionNote(repeated), "ESV, PDT, HSV · 10–12 HSV · 1–4 ×4, 6 ×2, 8–9 ×4");
+  assert.equal(loopVersionNote(repeated).includes("1 ×4, 2 ×4"), false);
+  assert.equal(finishedVersionSummary("Morning", repeated), "Matthew 1 · ESV, PDT, HSV · 10–12 HSV · 1–4 ×4, 6 ×2, 8–9 ×4");
+  assert.equal(finishedVersionSummary("Matthew 1", repeated), loopVersionNote(repeated));
+
+  const split = loopVersionNote({
+    range: { kind: "chapters", book: "MAT", chapters: [1] },
+    translations: ["ESV"],
+    counts: { "MAT.1.1": 4, "MAT.1.2": 2, "MAT.1.3": 4 },
+  });
+  assert.equal(split, "ESV · 1 ×4, 2 ×2, 3 ×4");
+
+  const chapter1 = flattenRange({ kind: "chapters", book: "MAT", chapters: [1] });
+  const end = chapter1[chapter1.length - 1];
+  const across = loopVersionNote({
+    range: { kind: "chapters", book: "MAT", chapters: [1, 2] },
+    translations: ["ESV"],
+    counts: { [`${end.book}.${end.chapter}.${end.verse}`]: 3, "MAT.2.1": 3, "MAT.2.2": 3 },
+  });
+  assert.equal(across, `ESV · 1:${end.verse}–2:2 ×3`);
+
+  const hole = loopVersionNote({
+    range: { kind: "chapters", book: "MAT", chapters: [1, 3] },
+    translations: ["ESV"],
+    counts: { [`${end.book}.${end.chapter}.${end.verse}`]: 3, "MAT.3.1": 3 },
+  });
+  assert.equal(hole, `ESV · 1:${end.verse} ×3, 3:1 ×3`);
+  assert.equal(hole.includes("–"), false);
+
+  const outside = loopVersionNote({
+    range: { kind: "chapters", book: "MAT", chapters: [1] },
+    translations: ["ESV"],
+    counts: { "JHN.1.1": 5, "MAT.1.2": 1 },
+  });
+  assert.equal(outside, "ESV");
 });
 
 test("resume starts the verse over, not a later translation", () => {

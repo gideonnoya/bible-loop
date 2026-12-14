@@ -164,12 +164,106 @@ export function configurationKey(configuration: LoopConfiguration) {
   return JSON.stringify(canonicalize(configuration));
 }
 
-/** Translations and repeats that make one finished chapter different from another. */
+/** Short translations, and the verses that play more than once, as ranges. */
 export function loopVersionNote(configuration: LoopConfiguration) {
   const canonical = canonicalize(configuration);
-  const translations = canonical.translations.join(", ");
-  const repeats = Object.values(canonical.counts).some((count) => count > 1);
-  return repeats ? `${translations} · repeats` : translations;
+  const refs = flattenRange(canonical.range);
+  const translations = translationNote(canonical, refs);
+  const repeats = repeatNote(canonical, refs);
+  return repeats ? `${translations} · ${repeats}` : translations;
+}
+
+/** Passage, short translations, and repeat ranges, without repeating a title that is already the passage. */
+export function finishedVersionSummary(name: string, configuration: LoopConfiguration) {
+  const passage = loopLabel(configuration);
+  const note = loopVersionNote(configuration);
+  return name === passage ? note : `${passage} · ${note}`;
+}
+
+function translationNote(configuration: LoopConfiguration, refs: VerseRef[]) {
+  const fallback = configuration.translations.join(",");
+  const signatures = new Set(refs.map((ref) => translationsForVerse(configuration, ref).join(",")));
+  if (signatures.size <= 1) return shortList(signatures.values().next().value ?? fallback);
+  const groups = groupRun(refs, (ref) => translationsForVerse(configuration, ref).join(","));
+  const playsFallback = groups.some((group) => group.value === fallback);
+  if (!playsFallback) {
+    return groups.map((group) => `${formatVerseSpan(group.refs, refs)} ${shortList(group.value)}`).join(", ");
+  }
+  const exceptions = groups.filter((group) => group.value !== fallback);
+  const extra = exceptions.map((group) => `${formatVerseSpan(group.refs, refs)} ${shortList(group.value)}`).join(", ");
+  return extra ? `${shortList(fallback)} · ${extra}` : shortList(fallback);
+}
+
+function repeatNote(configuration: LoopConfiguration, refs: VerseRef[]) {
+  const groups = groupRun(refs, (ref) => {
+    const count = getCount(configuration, ref);
+    return count > 1 ? count : null;
+  });
+  return groups.map((group) => `${formatVerseSpan(group.refs, refs)} ×${group.value}`).join(", ");
+}
+
+function shortList(joined: string) {
+  return joined.split(",").join(", ");
+}
+
+function groupRun<T>(refs: VerseRef[], valueAt: (ref: VerseRef) => T | null) {
+  const groups: { refs: VerseRef[]; value: T }[] = [];
+  let previousIndex = -1;
+  for (let index = 0; index < refs.length; index += 1) {
+    const value = valueAt(refs[index]);
+    if (value === null) {
+      previousIndex = -1;
+      continue;
+    }
+    const current = groups[groups.length - 1];
+    const previous = current?.refs[current.refs.length - 1];
+    const extend = current !== undefined
+      && Object.is(current.value, value)
+      && previousIndex === index - 1
+      && previous !== undefined
+      && versesAreConsecutive(previous, refs[index]);
+    if (extend) current.refs.push(refs[index]);
+    else groups.push({ refs: [refs[index]], value });
+    previousIndex = index;
+  }
+  return groups;
+}
+
+function versesAreConsecutive(a: VerseRef, b: VerseRef) {
+  if (a.book === b.book && a.chapter === b.chapter) return b.verse === a.verse + 1;
+  if (a.book === b.book && b.chapter === a.chapter + 1 && b.verse === 1) {
+    return chapterVerseRefs(a.book, a.chapter).at(-1)?.verse === a.verse;
+  }
+  if (b.chapter !== 1 || b.verse !== 1) return false;
+  const index = BOOKS.findIndex((book) => book.code === a.book);
+  const book = BOOKS[index];
+  const next = BOOKS[index + 1];
+  if (!book || !next || next.code !== b.book || a.chapter !== book.chapters) return false;
+  return chapterVerseRefs(a.book, a.chapter).at(-1)?.verse === a.verse;
+}
+
+function formatVerseSpan(group: VerseRef[], loop: VerseRef[]) {
+  const first = group[0];
+  const last = group[group.length - 1];
+  const oneBook = loop.every((ref) => ref.book === loop[0]?.book);
+  const oneChapter = oneBook && loop.every((ref) => ref.chapter === loop[0]?.chapter);
+  if (sameVerse(first, last)) {
+    if (oneChapter) return `${first.verse}`;
+    if (oneBook) return `${first.chapter}:${first.verse}`;
+    return `${bookName(first.book)} ${first.chapter}:${first.verse}`;
+  }
+  if (oneChapter && first.chapter === last.chapter) return `${first.verse}–${last.verse}`;
+  if (first.book === last.book) {
+    const body = first.chapter === last.chapter
+      ? `${first.chapter}:${first.verse}–${last.verse}`
+      : `${first.chapter}:${first.verse}–${last.chapter}:${last.verse}`;
+    return oneBook ? body : `${bookName(first.book)} ${body}`;
+  }
+  return `${bookName(first.book)} ${first.chapter}:${first.verse}–${bookName(last.book)} ${last.chapter}:${last.verse}`;
+}
+
+function sameVerse(a: VerseRef, b: VerseRef) {
+  return a.book === b.book && a.chapter === b.chapter && a.verse === b.verse;
 }
 
 export function loopLabel(configuration: LoopConfiguration) {

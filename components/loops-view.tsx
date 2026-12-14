@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { authClient } from "@/lib/auth/client";
 import { setLoopFavoriteRequest } from "@/lib/client-api";
-import { configurationKey, encodeLoop, loopVersionNote, type LoopConfiguration } from "@/lib/configuration";
+import { configurationKey, encodeLoop, finishedVersionSummary, type LoopConfiguration } from "@/lib/configuration";
 import { formatListeningTime, formatWhen } from "@/lib/format";
 import { usePlayback } from "./playback-provider";
 
@@ -131,7 +131,7 @@ export function LoopsView() {
             <li key={row.key}>
               <button type="button" data-testid="finished-row" className="tile flex w-full min-h-14 flex-col items-start bg-paper px-3 py-2 text-left" onClick={() => setOpen(row)}>
                 <span>{row.name}</span>
-                <span className="text-xs text-muted">{loopVersionNote(row.configuration)}</span>
+                <VersionDetails name={row.name} configuration={row.configuration} />
                 <span className="text-xs text-muted">Last finished {formatWhen(row.lastFinished)} · {formatListeningTime(row.seconds)}</span>
               </button>
             </li>
@@ -146,7 +146,7 @@ export function LoopsView() {
             <li key={row.key}>
               <button type="button" data-testid="favorite-row" className="tile flex w-full min-h-14 flex-col items-start bg-paper px-3 py-2 text-left" onClick={() => setOpen(row)}>
                 <span>{row.name}</span>
-                <span className="text-xs text-muted">{loopVersionNote(row.configuration)}</span>
+                <VersionDetails name={row.name} configuration={row.configuration} />
                 <span className="text-xs text-muted">
                   {formatListeningTime(row.seconds)}{row.finishes === 0 ? " · Not finished yet" : ""}
                 </span>
@@ -173,6 +173,7 @@ export function LoopsView() {
           <Dialog.Overlay className="veil fixed inset-0 z-50" />
           <Dialog.Content className="floating fixed left-1/2 top-24 z-50 w-[min(24rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-2xl bg-paper p-4" aria-describedby={undefined}>
             <Dialog.Title>{open?.name}</Dialog.Title>
+            {open ? <p className="mt-1"><VersionDetails name={open.name} configuration={open.configuration} /></p> : null}
             <div data-testid="loop-stats" className="mt-3 space-y-1 text-sm">
               <p>Listening time {formatListeningTime(detail?.seconds ?? open?.seconds ?? 0)}</p>
               <p>Finished {detail?.finishes ?? open?.finishes ?? 0} times</p>
@@ -192,6 +193,17 @@ export function LoopsView() {
         </Dialog.Portal>
       </Dialog.Root>
     </main>
+  );
+}
+
+function VersionDetails({ name, configuration }: { name: string; configuration: LoopConfiguration }) {
+  const pieces = finishedVersionSummary(name, configuration).split(/(\s·\s|,\s)/);
+  return (
+    <span className="text-xs text-muted">
+      {pieces.map((piece, index) => (
+        <span key={index} className={piece === " · " || piece === ", " ? undefined : "whitespace-nowrap"}>{piece}</span>
+      ))}
+    </span>
   );
 }
 
