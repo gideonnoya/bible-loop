@@ -53,7 +53,7 @@ async function chapterBuffer(fileset: string, file: string) {
   const key = `${fileset}/${file}`;
   const cached = chapters.get(key);
   if (cached) return cached;
-  const pending = loadChapter(fileset, file, () => chapters.get(key) === pending).catch((error: unknown) => {
+  const pending: Promise<AudioBuffer> = loadChapter(fileset, file, () => chapters.get(key) === pending).catch((error: unknown) => {
     if (chapters.get(key) === pending) chapters.delete(key);
     throw error;
   });
